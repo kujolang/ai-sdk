@@ -4136,21 +4136,24 @@ func send_provider_operation(client, operation, base_url, path, method, payload,
     if resolved["connect_timeout"] > 0 { request["connect_timeout"] = resolved["connect_timeout"] }
     if resolved["read_timeout"] > 0 { request["read_timeout"] = resolved["read_timeout"] }
     if method == "POST" {
-        body := to_json(payload)
+        body := ""
         if dict_get_or(native, "encoding", "") == "multipart" {
             boundary := "kujo-" + uuid_v4()
-            body = ""
+            parts := []
             for name in keys(payload) {
                 value := payload[name]
                 value_type := type(value)
                 if !regex_match(name, "^[A-Za-z][A-Za-z0-9_]{0,63}$") || (value_type != "string" && value_type != "int" && value_type != "float") {
                     return standard_error_response_impl(client, "config_error", "Multipart requests require named text or numeric fields.", 0, null, false)
                 }
-                body = body + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + to_string(value) + "\r\n"
+                parts = push(parts, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + to_string(value) + "\r\n")
             }
-            body = body + "--" + boundary + "--\r\n"
+            parts = push(parts, "--" + boundary + "--\r\n")
+            body = join(parts, "")
             headers["Content-Type"] = "multipart/form-data; boundary=" + boundary
             request["_headers"] = headers
+        } else {
+            body = to_json(payload)
         }
         if byte_length(body) > 1048576 {
             return standard_error_response_impl(client, "request_too_large", "Provider operation request exceeds its size limit.", 0, null, false)

@@ -318,3 +318,22 @@ test "registered native requests reject unknown actions, unsafe IDs and cross-or
     denied := request_registered_provider(client, "status", "safe-id", null, {"transport": options["transport"], "endpoint_allowlist_enabled": true, "endpoint_allowlist_hosts": []})
     assert_equal(denied["error"]["code"], "endpoint_policy_violation")
 }
+
+test "multipart encoding emits ordered fields and a closing boundary" {
+    provider := configure_provider("stability-ai", "fixture-model", {})["provider"]
+    client := create_client(provider, "fixture-key")
+    result := request_registered_provider(client, "generate", "", {"prompt": "é", "count": 2}, {
+        "transport": func(url, request) {
+            prefix := "multipart/form-data; boundary="
+            header := request["_headers"]["Content-Type"]
+            assert_true(starts_with(header, prefix))
+            boundary := substring(header, len(prefix), len(header))
+            expected := "--" + boundary + "\r\nContent-Disposition: form-data; name=\"count\"\r\n\r\n2\r\n"
+            expected = expected + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"prompt\"\r\n\r\né\r\n"
+            expected = expected + "--" + boundary + "--\r\n"
+            assert_equal(request["_body"], expected)
+            return Ok({"_status": 200, "_body": "{}"})
+        }
+    })
+    assert_true(result["ok"])
+}
