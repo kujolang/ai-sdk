@@ -1,6 +1,58 @@
 {
   "schema_version": 1,
   "implementation_version": "2",
+  "latest_live_smoke_preflight": {
+    "checked_at": "2026-12-09T15:28:01Z",
+    "scope": "Workstation live smoke preflight for the 40 providers added in 095b581",
+    "providers_checked": 40,
+    "live_requests_attempted": 0,
+    "blocked": {
+      "credentials_unavailable": [
+        "alibaba-cloud",
+        "volcengine",
+        "tencent-tokenhub",
+        "sambanova",
+        "nebius",
+        "digitalocean",
+        "friendli",
+        "featherless",
+        "inference-net",
+        "sagemaker",
+        "databricks",
+        "snowflake-cortex",
+        "oracle-oci",
+        "sap-ai-core",
+        "vercel-ai-gateway",
+        "litellm-proxy",
+        "portkey",
+        "opencode-go",
+        "ibm-watsonx",
+        "elevenlabs",
+        "deepgram",
+        "assemblyai",
+        "cartesia",
+        "gladia",
+        "fish-audio",
+        "hume",
+        "black-forest-labs",
+        "stability-ai",
+        "recraft",
+        "runway",
+        "luma",
+        "kling",
+        "heygen",
+        "prodia"
+      ],
+      "local_endpoint_unavailable": [
+        "docker-model-runner",
+        "mlx-lm",
+        "llamafile",
+        "lemonade",
+        "xinference",
+        "nvidia-triton"
+      ]
+    }
+  },
   "providers": [
     {
       "id": "ollama",
