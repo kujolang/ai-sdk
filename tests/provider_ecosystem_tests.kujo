@@ -292,7 +292,7 @@ test "registered native routes preserve provider wire contracts and scope their 
                     }
                     if has_key(route, "response") {
                         assert_equal(request["_headers"]["Accept"], "audio/*")
-                        return Ok({"_status": 200, "_body": "audio", "_body_bytes": utf8_encode("audio")})
+                        return Ok({"_status": 200, "_body": "audio", "_body_bytes": decode_base64("YXVkaW8=")})
                     }
                     return Ok({"_status": 200, "_body": "[{\"id\":\"fixture\"}]"})
                 }
