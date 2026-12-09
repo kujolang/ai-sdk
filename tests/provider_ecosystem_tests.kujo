@@ -1,39 +1,53 @@
 test_setup {
     from src.provider_registry import configure_provider, inspect_provider, list_providers, require_provider_capabilities
     from src.provider_operations import discover_provider_models, rerank, jina_read, minimax_speech, lm_studio_models
-    from src.ai_sdk import create_client, create_message, chat_completion, embeddings
+    from src.ai_sdk import create_client, create_message, chat_completion, embeddings, request_registered_provider
 }
 
-test "all ten registry presets have independent identities and explicit model configuration" {
+test "registry presets and native operations retain independent identities and require explicit models" {
     ids := {}
     for record in list_providers() {
         id := record["id"]
         assert_equal(has_key(ids, id), 0)
         ids[id] = true
         if has_key(record, "base_url") == 0 { continue }
-        configured := configure_provider(id, "local-or-account-model", {})
+        options := {}
+        if record["base_url"] == "" {
+            assert_equal(configure_provider(id, "local-or-account-model", {})["ok"], false)
+            options = {"base_url": "https://account.example.invalid/v1"}
+        }
+        configured := configure_provider(id, "local-or-account-model", options)
         assert_true(configured["ok"])
         assert_equal(configured["provider"]["default_model"], "local-or-account-model")
         assert_equal(inspect_provider(id)["api_key_env"], record["api_key_env"])
         assert_equal(configure_provider(id, "", {})["ok"], false)
     }
-    assert_equal(len(keys(ids)), 35)
+    assert_equal(len(keys(ids)), 75)
     assert_equal(configure_provider("ollama", "model", {})["ok"], false)
     assert_equal(configure_provider("unknown", "model", {})["ok"], false)
 }
 
-test "compatible chat contract across all eight inference presets" {
+test "compatible chat contract across every registered inference preset" {
     for record in list_providers() {
-        if has_key(record, "base_url") == 0 || record["capabilities"]["chat"] == "unsupported" { continue }
+        if record["setup"]["mode"] != "sdk_preset" || record["capabilities"]["chat"] == "unsupported" { continue }
         client_key := ""
         if record["category"] != "Local" { client_key = "key" }
-        client := create_client(configure_provider(record["id"], "served-model", {})["provider"], client_key)
+        base := record["base_url"]
+        config := {}
+        if base == "" {
+            base = "https://account.example.invalid/v1"
+            config = {"base_url": base}
+        }
+        client := create_client(configure_provider(record["id"], "served-model", config)["provider"], client_key)
         result := chat_completion(client, [create_message("user", "Say hi")], {
             "redirects": "follow", "allow_unsafe_header_override": true, "headers": {"Authorization": "unsafe"},
             "max_retries": 0, "transport": func(url, request) {
-                assert_equal(url, record["base_url"] + "/chat/completions")
+                assert_equal(url, base + "/chat/completions")
                 assert_equal(request["redirects"], "none")
                 if record["category"] == "Local" {
+                    assert_equal(has_key(request["_headers"], "Authorization"), 0)
+                } else if record["id"] == "portkey" {
+                    assert_equal(request["_headers"]["x-portkey-api-key"], "key")
                     assert_equal(has_key(request["_headers"], "Authorization"), 0)
                 } else {
                     assert_equal(request["_headers"]["Authorization"], "Bearer key")
@@ -236,4 +250,71 @@ test "direct provider operations normalize malformed transport statuses" {
     assert_equal(result["status_code"], 0)
     assert_equal(result["error"]["code"], "transport_error")
     assert_false(result["error"]["retryable"])
+}
+
+test "registered native routes preserve provider wire contracts and scope their credentials" {
+    for record in list_providers() {
+        binding := record["setup"]
+        if binding["mode"] != "native_operation" { continue }
+        base := record["base_url"]
+        config := {}
+        if base == "" {
+            base = "https://account.example.invalid"
+            config = {"base_url": base}
+        }
+        configured := configure_provider(record["id"], "fixture-model", config)
+        assert_equal(configured["kind"], "operation")
+        client := create_client(configured["provider"], "fixture-key")
+        for action in keys(binding["operations"]) {
+            route := binding["operations"][action]
+            payload := null
+            if route["method"] == "POST" { payload = {"prompt": "hello"} }
+            result := request_registered_provider(client, action, "fixture-ID_1", payload, {
+                "redirects": "follow",
+                "headers": {"Authorization": "unsafe", record["credential_header"]: "unsafe"},
+                "transport": func(url, request) {
+                    assert_equal(url, base + replace(route["path"], "{id}", "fixture-ID_1"))
+                    assert_equal(request["method"], route["method"])
+                    assert_equal(request["redirects"], "none")
+                    assert_equal(request["_headers"][record["credential_header"]], record["credential_prefix"] + "fixture-key")
+                    if has_key(route, "headers") {
+                        for name in keys(route["headers"]) {
+                            assert_equal(request["_headers"][name], route["headers"][name])
+                        }
+                    }
+                    if has_key(route, "encoding") {
+                        assert_true(starts_with(request["_headers"]["Content-Type"], "multipart/form-data; boundary="))
+                        assert_true(contains(request["_body"], "name=\"prompt\"\r\n\r\nhello") != 0)
+                    } else if route["method"] == "POST" {
+                        assert_equal(parse_json(request["_body"]), payload)
+                    } else {
+                        assert_equal(has_key(request, "_body"), 0)
+                    }
+                    if has_key(route, "response") {
+                        assert_equal(request["_headers"]["Accept"], "audio/*")
+                        return Ok({"_status": 200, "_body": "audio", "_body_bytes": utf8_encode("audio")})
+                    }
+                    return Ok({"_status": 200, "_body": "[{\"id\":\"fixture\"}]"})
+                }
+            })
+            if !result["ok"] { assert_equal(record["id"] + "/" + action + ": " + to_json(result["error"]), "") }
+            if has_key(route, "response") { assert_equal(result["data"]["audio_base64"], "YXVkaW8=") }
+            else { assert_equal(result["data"][0]["id"], "fixture") }
+        }
+    }
+}
+
+test "registered native requests reject unknown actions, unsafe IDs and cross-origin redirects" {
+    provider := configure_provider("runway", "gen4.5", {})["provider"]
+    client := create_client(provider, "fixture-key")
+    options := {"transport": func(url, request) { throw "Transport must not be called" }}
+    assert_equal(request_registered_provider(client, "/unlisted", "", null, options)["error"]["code"], "unsupported_feature")
+    for id in ["../secret", "//example.com", "x%2fy", "x?y", ""] {
+        assert_equal(request_registered_provider(client, "status", id, null, options)["error"]["code"], "config_error")
+    }
+    assert_equal(request_registered_provider(client, "generate", "", null, options)["error"]["code"], "config_error")
+    assert_equal(configure_provider("runway", "gen4.5", {"base_url": "https://other.example.invalid"})["ok"], false)
+    assert_equal(configure_provider("sagemaker", "model", {"base_url": "http://127.0.0.1:4000"})["ok"], false)
+    denied := request_registered_provider(client, "status", "safe-id", null, {"transport": options["transport"], "endpoint_allowlist_enabled": true, "endpoint_allowlist_hosts": []})
+    assert_equal(denied["error"]["code"], "endpoint_policy_violation")
 }

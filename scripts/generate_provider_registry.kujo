@@ -8,8 +8,24 @@ for provider in manifest["providers"] {
     seen[id] = true
     setup := provider["setup"]
     mode := setup["mode"]
-    if mode == "sdk_preset" {
+    if mode == "sdk_preset" || mode == "native_operation" {
         if has_key(provider, "base_url") == 0 { print("Missing endpoint for " + id); exit(1) }
+        if provider["base_url"] == "" && (has_key(setup, "endpoint_required") == 0 || !setup["endpoint_required"]) {
+            print("Missing explicit endpoint setting for " + id); exit(1)
+        }
+        if mode == "native_operation" {
+            if has_key(setup, "operations") == 0 || len(keys(setup["operations"])) == 0 ||
+                has_key(provider, "credential_header") == 0 || has_key(provider, "credential_prefix") == 0 {
+                print("Missing native operation or credential metadata for " + id); exit(1)
+            }
+            for action in keys(setup["operations"]) {
+                operation := setup["operations"][action]
+                if (operation["method"] != "GET" && operation["method"] != "POST") ||
+                    !regex_match(operation["path"], "^/[A-Za-z0-9_./{}?=-]+$") || contains(operation["path"], "..") != 0 {
+                    print("Invalid native operation " + id + "/" + action); exit(1)
+                }
+            }
+        }
     } else {
         if mode != "sdk_driver" && mode != "native_client" { print("Invalid setup mode for " + id); exit(1) }
         for field in ["alias", "source", "module", "factory", "model_field"] {

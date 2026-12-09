@@ -8,7 +8,7 @@ export func provider_setup(id) {
     imports := "from provider_registry import configure_provider\n"
     binding_options := "{}"
     commands := []
-    if mode != "sdk_preset" {
+    if mode == "sdk_driver" || mode == "native_client" {
         imports = imports + "from " + binding["module"] + " import " + binding["factory"] + "\n"
         binding_options = "{\"package_factory\": " + binding["factory"] + "}"
         commands = [
@@ -16,7 +16,14 @@ export func provider_setup(id) {
             "kujo run \"$KENNEL_SCRIPT\" -- install"
         ]
     }
-    if mode != "native_client" { imports = imports + "from ai_sdk import create_client, create_message, chat_completion, embeddings\n" }
+    if mode == "native_operation" {
+        imports = imports + "from ai_sdk import create_client, request_registered_provider\n"
+    } else if mode != "native_client" {
+        imports = imports + "from ai_sdk import create_client, create_message, chat_completion, embeddings\n"
+    }
+    if has_key(binding, "endpoint_required") && binding["endpoint_required"] {
+        binding_options = "{\"base_url\": env(\"KUJO_PROVIDER_BASE_URL\")}"
+    }
     code := imports + "\nmodel := \"YOUR_MODEL_ID\"\n"
     code = code + "configured := configure_provider(\"" + id + "\", model, " + binding_options + ")\n"
     code = code + "if !configured[\"ok\"] { print(configured[\"error\"]); exit(1) }\n"
@@ -24,13 +31,28 @@ export func provider_setup(id) {
         code = code + "client := configured[\"client\"]\n"
         code = code + "# Pass client to a native operation from the package.\n"
         code = code + "print(configured[\"record\"][\"setup\"][\"operations\"])\n"
+    } else if mode == "native_operation" {
+        code = code + "client := create_client(configured[\"provider\"], null)\n"
+        code = code + "# Choose an operation and supply its documented JSON body (null for GET).\n"
+        code = code + "# Operations: " + to_json(binding["operations"]) + "\n"
+        code = code + "action := env(\"KUJO_PROVIDER_OPERATION\")\n"
+        code = code + "resource_id := env(\"KUJO_PROVIDER_RESOURCE_ID\")\n"
+        code = code + "payload := null\n"
+        code = code + "payload_file := env(\"KUJO_PROVIDER_PAYLOAD_FILE\")\n"
+        code = code + "if type(payload_file) == \"string\" && payload_file != \"\" { payload = parse_json(read_file(payload_file)) }\n"
+        code = code + "result := request_registered_provider(client, action, resource_id, payload, {})\n"
+        code = code + "if !result[\"ok\"] { print(result[\"error\"][\"code\"]); exit(1) }\nprint(to_json(result[\"data\"]))\n"
     } else {
         code = code + "client := create_client(configured[\"provider\"], null)\n"
         if id == "jina" || id == "voyage" {
             code = code + "result := embeddings(client, [\"hello\"], {\"max_retries\": 0})\n"
             code = code + "if !result[\"ok\"] { print(result[\"error\"][\"code\"]); exit(1) }\nprint(result[\"embeddings\"])\n"
         } else {
-            code = code + "result := chat_completion(client, [create_message(\"user\", \"Say hello.\")], {\"max_retries\": 0})\n"
+            options := "{\"max_retries\": 0}"
+            if id == "opencode-go" {
+                options = "{\"max_retries\": 0, \"headers\": {\"x-opencode-session\": \"ses_\" + uuid_v4()}}"
+            }
+            code = code + "result := chat_completion(client, [create_message(\"user\", \"Say hello.\")], " + options + ")\n"
             code = code + "if !result[\"ok\"] { print(result[\"error\"][\"code\"]); exit(1) }\nprint(result[\"output_text\"])\n"
         }
     }

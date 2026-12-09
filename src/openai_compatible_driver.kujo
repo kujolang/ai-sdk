@@ -17,8 +17,12 @@ func encode_chat_impl(context) {
 	provider := context["provider"]
 	headers := {"Content-Type": "application/json"}
     credential := context["credential"]
-    if type(credential) == "string" && credential != "" { headers["Authorization"] = "Bearer " + credential }
-	return {"url": provider["base_url"] + provider["chat_path"], "method": "POST", "headers": headers, "protected_headers": ["Authorization", "Content-Type"], "body": to_json(context["payload"]), "stream_mode": context["resolved_options"]["stream"]}
+    credential_header := get(provider, "credential_header", "Authorization")
+    if type(credential) == "string" && credential != "" {
+        if credential_header == "Authorization" { headers[credential_header] = "Bearer " + credential }
+        else { headers[credential_header] = credential }
+    }
+	return {"url": provider["base_url"] + provider["chat_path"], "method": "POST", "headers": headers, "protected_headers": ["Authorization", "Content-Type", credential_header], "body": to_json(context["payload"]), "stream_mode": context["resolved_options"]["stream"]}
 }
 
 func encode_embeddings_impl(context) {
@@ -27,8 +31,12 @@ func encode_embeddings_impl(context) {
 	if has_key(provider, "embeddings_path") { path = provider["embeddings_path"] }
 	headers := {"Content-Type": "application/json"}
     credential := context["credential"]
-    if type(credential) == "string" && credential != "" { headers["Authorization"] = "Bearer " + credential }
-	return {"url": provider["base_url"] + path, "method": "POST", "headers": headers, "protected_headers": ["Authorization", "Content-Type"], "body": to_json(context["payload"]), "stream_mode": false}
+    credential_header := get(provider, "credential_header", "Authorization")
+    if type(credential) == "string" && credential != "" {
+        if credential_header == "Authorization" { headers[credential_header] = "Bearer " + credential }
+        else { headers[credential_header] = credential }
+    }
+	return {"url": provider["base_url"] + path, "method": "POST", "headers": headers, "protected_headers": ["Authorization", "Content-Type", credential_header], "body": to_json(context["payload"]), "stream_mode": false}
 }
 
 func get(obj,key,fallback) { if type(obj)=="dict" && has_key(obj,key) {return obj[key]}; return fallback }

@@ -5,7 +5,7 @@ test_setup {
 }
 
 test "every listed provider has a setup guide and copyable starter" {
-    modes := {"sdk_preset": 0, "sdk_driver": 0, "native_client": 0}
+    modes := {"sdk_preset": 0, "sdk_driver": 0, "native_client": 0, "native_operation": 0}
     for record in list_providers() {
         mode := record["setup"]["mode"]
         modes[mode] = modes[mode] + 1
@@ -13,7 +13,7 @@ test "every listed provider has a setup guide and copyable starter" {
         assert_true(setup["ok"])
         assert_equal(setup["mode"], mode)
         assert_true(contains(setup["starter"], "configure_provider") != 0)
-        if mode == "sdk_preset" {
+        if mode == "sdk_preset" || mode == "native_operation" {
             assert_equal(setup["install"], [])
         } else {
             assert_true(contains(setup["install"][0], record["setup"]["source"]) != 0)
@@ -23,7 +23,7 @@ test "every listed provider has a setup guide and copyable starter" {
             assert_equal(missing["setup"]["mode"], mode)
         }
     }
-    assert_equal(modes, {"sdk_preset": 10, "sdk_driver": 20, "native_client": 5})
+    assert_equal(modes, {"sdk_preset": 34, "sdk_driver": 20, "native_client": 5, "native_operation": 16})
 }
 
 test "package driver setup preserves wire decoding, protects authentication and caps declared features" {

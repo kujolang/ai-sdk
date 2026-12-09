@@ -99,11 +99,16 @@ export func configure_provider(id, model, options) {
         return setup_error(record, "Set an explicit provider model identifier.")
     }
     if type(options) != "dict" { return setup_error(record, "Provider options must be a dictionary.") }
-    if record["setup"]["mode"] != "sdk_preset" { return configure_package(record, model, options) }
+    mode := record["setup"]["mode"]
+    if mode == "sdk_driver" || mode == "native_client" { return configure_package(record, model, options) }
 
     local := record["category"] == "Local"
     base_url := get(options, "base_url", record["base_url"])
-    if !local && base_url != record["base_url"] {
+    endpoint_required := get(record["setup"], "endpoint_required", false)
+    if endpoint_required && (!valid_network_base(base_url) || !starts_with(base_url, "https://")) {
+        return setup_error(record, "Set an explicit HTTPS base_url for the trusted deployment.")
+    }
+    if !local && !endpoint_required && base_url != record["base_url"] {
         return {"ok": false, "error": "Hosted preset credentials are scoped to the official endpoint."}
     }
     if !valid_network_base(base_url) {
@@ -137,8 +142,14 @@ export func configure_provider(id, model, options) {
     provider["capabilities"] = capabilities
     provider["allow_anonymous"] = local
     provider["registered_provider"] = true
+    if has_key(record, "credential_header") && mode == "sdk_preset" {
+        provider["credential_header"] = record["credential_header"]
+    }
     provider["stream_usage"] = get(options, "stream_usage", false)
     if type(provider["stream_usage"]) != "bool" { return {"ok": false, "error": "stream_usage must be boolean."} }
+    if mode == "native_operation" {
+        return {"ok": true, "kind": "operation", "provider": provider, "model": model, "record": record}
+    }
     provider["models"] = [{"model": model, "quality_tier": "unknown", "source": "configured_provider"}]
     return {"ok": true, "kind": "sdk", "provider": provider, "model": model, "record": record}
 }

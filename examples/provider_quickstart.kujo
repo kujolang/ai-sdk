@@ -1,7 +1,7 @@
 from provider_setup import provider_setup
 from provider_registry import list_providers, inspect_provider, configure_provider
 from provider_operations import discover_provider_models, rerank, jina_read, lm_studio_models, minimax_speech
-from ai_sdk import create_client, create_message, chat_completion, embeddings
+from ai_sdk import create_client, create_message, chat_completion, embeddings, request_registered_provider
 
 arguments := args()
 if arguments == ["list"] {
@@ -21,7 +21,7 @@ if len(arguments) == 2 && arguments[1] == "setup" {
     exit(0)
 }
 if len(arguments) != 3 {
-    print("Usage: list | <provider> inspect|setup | <provider> <models|chat|stream|cancel|schema|tools|embed|rerank|reader|studio-models|speech> <model>")
+    print("Usage: list | <provider> inspect|setup | <provider> <models|chat|stream|cancel|schema|tools|embed|rerank|reader|studio-models|speech|request> <model>")
     exit(2)
 }
 
@@ -34,7 +34,8 @@ config := {}
 endpoint := env("KUJO_PROVIDER_BASE_URL")
 if type(endpoint) == "string" && endpoint != "" {
     config["base_url"] = endpoint
-    config["api_key_env"] = "KUJO_PROVIDER_API_KEY"
+    # A local override retains the existing explicit credential selection.
+    if record["category"] == "Local" { config["api_key_env"] = "KUJO_PROVIDER_API_KEY" }
 }
 if operation == "schema" { config["enable_capabilities"] = ["json_schema"] }
 if operation == "tools" { config["enable_capabilities"] = ["tool_calls"] }
@@ -44,8 +45,34 @@ if !configured["ok"] {
     print(to_json({"ok": false, "provider": provider_id, "operation": operation, "error": configured["error"]}))
     exit(2)
 }
+if configured["kind"] == "native" { print("Use the packaged native client from setup."); exit(2) }
 client := create_client(configured["provider"], null)
+if operation == "request" {
+    payload := null
+    path := env("KUJO_PROVIDER_PAYLOAD_FILE")
+    if type(path) == "string" && path != "" {
+        try { payload = parse_json(read_file(path)) } except err {
+            print("Could not read a JSON provider request from KUJO_PROVIDER_PAYLOAD_FILE.")
+            exit(2)
+        }
+    }
+    action := env("KUJO_PROVIDER_OPERATION")
+    if type(action) != "string" || action == "" {
+        print("Set KUJO_PROVIDER_OPERATION to one of the actions shown by setup.")
+        exit(2)
+    }
+    result := request_registered_provider(client, action, env("KUJO_PROVIDER_RESOURCE_ID"), payload, {})
+    print(to_json(result))
+    if !result["ok"] { exit(1) }
+    exit(0)
+}
+if configured["kind"] == "operation" { print("Use the request command with a registered native operation."); exit(2) }
 options := {"max_retries": 0, "timeout": 45, "connect_timeout": 5, "max_tokens": 128}
+if provider_id == "opencode-go" {
+    session := env("KUJO_OPENCODE_SESSION")
+    if type(session) != "string" || session == "" { session = "ses_" + uuid_v4() }
+    options["headers"] = {"x-opencode-session": session}
+}
 messages := [create_message("user", "Reply with the word hello.")]
 result := null
 if operation == "models" { result = discover_provider_models(client, options) }

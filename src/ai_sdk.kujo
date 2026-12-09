@@ -4,6 +4,7 @@
 # OpenAI-compatible chat APIs with retries and capability checks.
 
 from provider_driver import resolve_provider_driver
+from provider_registry import inspect_provider
 from openai_compatible_driver import openai_encode_chat, openai_encode_embeddings
 
 from atomic_state import create_atomic_memory_backend
@@ -970,7 +971,7 @@ func response_size_guardrail_error(client, status_code, body_text, resolved_opti
 	if max_raw_response_bytes <= 0 {
 		return null
 	}
-	if type(body_text) != "string" {
+	if type(body_text) != "string" && type(body_text) != "bytes" {
 		return null
 	}
 
@@ -4050,6 +4051,40 @@ func chat_completion_stream_impl(client, messages, options, on_event) {
 # Fixed operation descriptors are supplied by provider_operations, the trusted
 # SDK module. Caller-controlled parameters belong in the body, never the URL.
 export func execute_provider_operation(client, operation, base_url, path, method, payload, options) {
+    return send_provider_operation(client, operation, base_url, path, method, payload, options, null)
+}
+
+# Native routes and credential headers come from the registry. The only URL
+# interpolation is a validated, single-segment resource identifier.
+export func request_registered_provider(client, action, resource_id, payload, options) {
+    provider := client["provider"]
+    record := inspect_provider(provider["name"])
+    binding := dict_get_or(record, "setup", {})
+    operations := dict_get_or(binding, "operations", {})
+    if type(action) != "string" || dict_get_or(binding, "mode", "") != "native_operation" || has_key(operations, action) == 0 {
+        return standard_error_response_impl(client, "unsupported_feature", "Operation is unavailable for this provider.", 0, null, false)
+    }
+    descriptor := operations[action]
+    path := descriptor["path"]
+    if contains(path, "{id}") != 0 {
+        if type(resource_id) != "string" || !regex_match(resource_id, "^[A-Za-z0-9_-]{1,160}$") {
+            return standard_error_response_impl(client, "config_error", "Set a valid provider resource ID.", 0, null, false)
+        }
+        path = replace(path, "{id}", resource_id)
+    }
+    method := descriptor["method"]
+    if (method == "POST" && type(payload) != "dict") || (method == "GET" && payload != null) {
+        return standard_error_response_impl(client, "config_error", "Supply a request object for POST or null for GET.", 0, null, false)
+    }
+    base_url := provider["base_url"]
+    if (!dict_get_or(binding, "endpoint_required", false) && base_url != record["base_url"]) || !starts_with(base_url, "https://") {
+        return standard_error_response_impl(client, "endpoint_policy_violation", "Operation endpoint does not match its provider.", 0, null, false)
+    }
+    native := {...descriptor, "credential_header": record["credential_header"], "credential_prefix": record["credential_prefix"]}
+    return send_provider_operation(client, action, base_url, path, method, payload, options, native)
+}
+
+func send_provider_operation(client, operation, base_url, path, method, payload, options, native) {
     if !dict_get_or(client["provider"], "registered_provider", false) || client["config_error"] != "" {
         return standard_error_response_impl(client, "config_error", "Expected a configured registry client.", 0, null, false)
     }
@@ -4070,23 +4105,30 @@ export func execute_provider_operation(client, operation, base_url, path, method
         base_url == substring(configured_url, 0, len(configured_url) - 3) && operation == "model_management" &&
         ((path == "/api/v1/models" && method == "GET") ||
          ((path == "/api/v1/models/load" || path == "/api/v1/models/unload") && method == "POST"))
-    if !fixed && !reader && !studio {
+    if native == null && !fixed && !reader && !studio {
         return standard_error_response_impl(client, "endpoint_policy_violation", "Operation endpoint does not match its provider.", 0, null, false)
     }
     policy_error := enforce_endpoint_allowlist_policy(target, resolved)
     if policy_error != null { return policy_error }
     credential := client["api_key"]
-    if credential == "" && !client["provider"]["allow_anonymous"] && operation != "reader" {
+    if credential == "" && !client["provider"]["allow_anonymous"] && (native != null || operation != "reader") {
         return standard_error_response_impl(client, "auth_error", "Configure the provider API key before making this request.", 0, null, false)
     }
     headers := {"Content-Type": "application/json"}
-    if type(credential) == "string" && credential != "" { headers["Authorization"] = "Bearer " + credential }
+    for name in keys(dict_get_or(native, "headers", {})) { headers[name] = native["headers"][name] }
+    if type(credential) == "string" && credential != "" {
+        name := dict_get_or(native, "credential_header", "Authorization")
+        prefix := dict_get_or(native, "credential_prefix", "Bearer ")
+        headers[name] = prefix + credential
+    }
     for name in keys(headers) {
         if header_entry_has_injection_risk(name, headers[name]) {
             return standard_error_response_impl(client, "config_error", "Invalid provider credential header.", 0, null, false)
         }
     }
+    audio_response := dict_get_or(native, "response", "") == "audio"
     headers["Accept"] = "application/json"
+    if audio_response { headers["Accept"] = "audio/*" }
     started_at := current_timestamp()
     deadline := resolve_request_deadline_ms(resolved, started_at)
     request := {"method": method, "_headers": headers, "timeout": resolved["timeout"]}
@@ -4095,6 +4137,21 @@ export func execute_provider_operation(client, operation, base_url, path, method
     if resolved["read_timeout"] > 0 { request["read_timeout"] = resolved["read_timeout"] }
     if method == "POST" {
         body := to_json(payload)
+        if dict_get_or(native, "encoding", "") == "multipart" {
+            boundary := "kujo-" + uuid_v4()
+            body = ""
+            for name in keys(payload) {
+                value := payload[name]
+                value_type := type(value)
+                if !regex_match(name, "^[A-Za-z][A-Za-z0-9_]{0,63}$") || (value_type != "string" && value_type != "int" && value_type != "float") {
+                    return standard_error_response_impl(client, "config_error", "Multipart requests require named text or numeric fields.", 0, null, false)
+                }
+                body = body + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + to_string(value) + "\r\n"
+            }
+            body = body + "--" + boundary + "--\r\n"
+            headers["Content-Type"] = "multipart/form-data; boundary=" + boundary
+            request["_headers"] = headers
+        }
         if byte_length(body) > 1048576 {
             return standard_error_response_impl(client, "request_too_large", "Provider operation request exceeds its size limit.", 0, null, false)
         }
@@ -4125,6 +4182,7 @@ export func execute_provider_operation(client, operation, base_url, path, method
     transport := resolve_transport_with_resolved(client, resolved)
     response := null
     result := standard_error_response_impl(client, "transport_error", "Provider operation transport failed.", 0, null, false)
+    if native != null { resolved = {...resolved, "redirects": "none"} }
     try { response = transport(url, transport_options(request,{...resolved,"on_transport_chunk":null},credential)) } except err { response = null }
     match response {
         case Ok(value): {
@@ -4133,7 +4191,11 @@ export func execute_provider_operation(client, operation, base_url, path, method
                 return finalize_request_result(invalid_transport_http_status(client), resolved, 0, started_at, trace_id, request_id)
             }
             body := dict_get_or(value, "_body", dict_get_or(value, "body", ""))
+            raw_bytes := dict_get_or(value, "_body_bytes", null)
             size_error := response_size_guardrail_error(client, status, body, resolved)
+            if audio_response && type(raw_bytes) == "bytes" {
+                size_error = response_size_guardrail_error(client, status, raw_bytes, resolved)
+            }
             if size_error != null {
                 result = size_error
             } else if status < 200 || status > 299 {
@@ -4141,10 +4203,17 @@ export func execute_provider_operation(client, operation, base_url, path, method
                 if status == 401 || status == 403 { code = "auth_error" }
                 if status == 429 { code = "rate_limit" }
                 result = standard_error_response_impl(client, code, "Provider operation returned HTTP " + to_string(status) + ".", status, null, false)
+            } else if audio_response {
+                if type(raw_bytes) != "bytes" || byte_length(raw_bytes) == 0 {
+                    result = standard_error_response_impl(client, "invalid_response", "Expected binary audio from the provider.", status, null, false)
+                } else {
+                    result = {"ok": true, "provider": provider["name"], "status_code": status, "data": {"audio_base64": encode_base64(raw_bytes)}}
+                }
             } else {
                 parsed := parse_json_safe(body)
                 data := dict_get_or(parsed, "data", null)
-                if type(data) != "dict" || has_key(data, "error") {
+                if (type(data) != "dict" && (native == null || type(data) != "array")) ||
+                    (type(data) == "dict" && has_key(data, "error")) {
                     result = standard_error_response_impl(client, "invalid_response", "Provider operation did not return a successful JSON object.", status, null, false)
                 } else {
                     result = {"ok": true, "provider": client["provider"]["name"], "status_code": status, "data": redact_success_value(client,data,false)}
