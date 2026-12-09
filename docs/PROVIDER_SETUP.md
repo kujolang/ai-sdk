@@ -1,7 +1,7 @@
 # Configure a Kujo provider
 
-Use the provider registry in this AI SDK source checkout with Kujo 1.9.0.
-The published SDK 1.2.0 predates the registry.
+Use the provider registry in this AI SDK source checkout with Kujo 1.10.0.
+The registry contains 75 integrations. The published SDK 1.2.0 predates it.
 
 From your application directory, point Kujo at the SDK checkout and your
 project's installed packages:
@@ -196,3 +196,85 @@ fixture transports for every request:
 ```sh
 KUJO_MODULE_PATH="$PWD/src:/path/to/package-root" kujo run tests/provider_package_consumer.kujo
 ```
+
+## Additional chat presets
+
+Use the same `configure_provider(id, model, {})` and `chat_completion`
+calls with the following presets. For deployment-specific presets, pass
+`{"base_url": "https://YOUR_TRUSTED_DEPLOYMENT"}` to `configure_provider`.
+The quickstart and generated starters read that URL from
+`KUJO_PROVIDER_BASE_URL`. Use the credential named in the table for that
+deployment. Gateway-backed SageMaker and SAP setups take the alias registered
+in your LiteLLM deployment.
+
+| Provider ID | Base URL | Credential | Setup notes |
+| --- | --- | --- | --- |
+| `alibaba-cloud` | `https://dashscope-intl.aliyuncs.com/compatible-mode/v1` | `DASHSCOPE_API_KEY` | Run Qwen and other Model Studio models through the international DashScope endpoint. Use a matching regional API key. |
+| `volcengine` | `https://ark.cn-beijing.volces.com/api/v3` | `ARK_API_KEY` | Run Doubao or other Ark models using a model or inference endpoint ID from your account. |
+| `tencent-tokenhub` | `https://tokenhub-intl.tencentcloudmaas.com/v1` | `TENCENT_TOKENHUB_API_KEY` | Use the international TokenHub endpoint with a matching account key and model ID. |
+| `sambanova` | `https://api.sambanova.ai/v1` | `SAMBANOVA_API_KEY` | Run chat on SambaNova Cloud with a model available to your account. |
+| `nebius` | `https://api.tokenfactory.nebius.com/v1` | `NEBIUS_API_KEY` | Run open models through Nebius Token Factory, formerly Nebius AI Studio. |
+| `digitalocean` | `https://inference.do-ai.run/v1` | `DIGITALOCEAN_INFERENCE_API_KEY` | Call Gradient AI serverless models with a model access key. |
+| `friendli` | `https://api.friendli.ai/serverless/v1` | `FRIENDLI_TOKEN` | Use the serverless Friendli Model API with a model available to your account. |
+| `featherless` | `https://api.featherless.ai/v1` | `FEATHERLESS_API_KEY` | Chat with a hosted Featherless model using its full model ID. |
+| `inference-net` | `https://api.inference.net/v1` | `INFERENCE_NET_API_KEY` | Run chat through Inference.net using a model ID from your account. |
+| `sagemaker` | Deployment-specific HTTPS URL | `LITELLM_API_KEY` | Use a trusted LiteLLM deployment with a SageMaker model alias. The gateway handles AWS signing and model-specific payloads. |
+| `databricks` | Deployment-specific HTTPS URL | `DATABRICKS_TOKEN` | Set the trusted workspace base ending in /serving-endpoints and use a serving endpoint name. |
+| `snowflake-cortex` | Deployment-specific HTTPS URL | `SNOWFLAKE_TOKEN` | Set the trusted Snowflake account base ending in /api/v2/cortex/v1. Supply a supported bearer token. |
+| `oracle-oci` | Deployment-specific HTTPS URL | `OCI_GENAI_API_KEY` | Set the OCI Generative AI OpenAI-compatible endpoint for your region and compartment, and supply an OCI Generative AI API key. |
+| `sap-ai-core` | Deployment-specific HTTPS URL | `LITELLM_API_KEY` | Use a trusted LiteLLM deployment with an SAP Generative AI Hub model alias. The gateway handles SAP OAuth and deployment settings. |
+| `vercel-ai-gateway` | `https://ai-gateway.vercel.sh/v1` | `AI_GATEWAY_API_KEY` | Route chat requests through Vercel with a provider/model identifier. |
+| `litellm-proxy` | Deployment-specific HTTPS URL | `LITELLM_API_KEY` | Set the trusted proxy base URL and use a model alias configured on the proxy. |
+| `portkey` | `https://api.portkey.ai/v1` | `PORTKEY_API_KEY` | Use a Portkey API key with an @provider-slug/model routing ID. |
+| `opencode-go` | `https://opencode.ai/inference/go/openai/v1` | `OPENCODE_API_KEY` | Use an OpenCode Go model and send a stable x-opencode-session header for each conversation. |
+| `docker-model-runner` | `http://127.0.0.1:12434/engines/v1` | `DOCKER_MODEL_RUNNER_API_KEY` optional | Connect to Docker Model Runner with host TCP access enabled. Supply the installed model ID. |
+| `mlx-lm` | `http://127.0.0.1:8080/v1` | `MLX_LM_API_KEY` optional | Run chat against the MLX LM HTTP server on Apple Silicon. |
+| `llamafile` | `http://127.0.0.1:8080/v1` | `LLAMAFILE_API_KEY` optional | Start a supported Llamafile with its OpenAI-compatible chat server. |
+| `lemonade` | `http://127.0.0.1:13305/api/v1` | `LEMONADE_API_KEY` optional | Run a model downloaded into the Lemonade server. |
+| `xinference` | `http://127.0.0.1:9997/v1` | `XINFERENCE_API_KEY` optional | Use the ID of a chat model launched on your Xinference instance. |
+| `nvidia-triton` | `http://127.0.0.1:9000/v1` | `TRITON_API_KEY` optional | Run the OpenAI-compatible frontend and use its configured client-facing model name. |
+
+## Built-in native operations
+
+`configure_provider` returns `kind: "operation"` for these integrations.
+Create an SDK client from its `provider` field, then call
+`request_registered_provider(client, action, resource_id, payload, options)`.
+Use a provider-defined JSON object for a POST and `null` for a GET. Pass
+an ID only for operations with a resource in the path. Supply any provider
+model, project or voice setting in the payload or resource ID where the
+vendor API expects it. The configuration model label identifies the client
+for observability.
+
+```sh
+export KUJO_PROVIDER_OPERATION=voices
+KUJO_MODULE_PATH="$AI_SDK_ROOT/src" kujo run "$AI_SDK_ROOT/examples/provider_quickstart.kujo" -- elevenlabs request voices
+```
+
+Set the provider credential in your environment before running the command.
+Set `KUJO_PROVIDER_PAYLOAD_FILE` for POST and `KUJO_PROVIDER_RESOURCE_ID`
+for a route with an ID. Operations return the provider JSON in `data`.
+Cartesia and Fish Audio synthesis returns `data.audio_base64`. A successful
+job submission can still be pending. Poll the documented status endpoint
+and review the provider's state before consuming the result.
+
+| Provider ID | Credential | Operations |
+| --- | --- | --- |
+| [`ibm-watsonx`](https://cloud.ibm.com/apidocs/watsonx-ai#text-chat) | `WATSONX_ACCESS_TOKEN` | `chat` |
+| [`elevenlabs`](https://elevenlabs.io/docs/api-reference/text-to-speech/convert-with-timestamps) | `ELEVENLABS_API_KEY` | `voices`, `speech` |
+| [`deepgram`](https://developers.deepgram.com/reference/speech-to-text/listen-pre-recorded) | `DEEPGRAM_API_KEY` | `transcribe` |
+| [`assemblyai`](https://www.assemblyai.com/docs/api-reference/transcripts/submit) | `ASSEMBLYAI_API_KEY` | `transcribe`, `status` |
+| [`cartesia`](https://docs.cartesia.ai/api-reference/tts/bytes) | `CARTESIA_API_KEY` | `voices`, `speech` |
+| [`gladia`](https://docs.gladia.io/api-reference/v2/pre-recorded/init) | `GLADIA_API_KEY` | `transcribe`, `status` |
+| [`fish-audio`](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech) | `FISH_AUDIO_API_KEY` | `voices`, `speech` |
+| [`hume`](https://dev.hume.ai/reference/text-to-speech/synthesize-json) | `HUME_API_KEY` | `speech` |
+| [`black-forest-labs`](https://docs.bfl.ml/flux_2/flux2_text_to_image) | `BFL_API_KEY` | `generate` |
+| [`stability-ai`](https://platform.stability.ai/docs/api-reference/) | `STABILITY_API_KEY` | `generate` |
+| [`recraft`](https://www.recraft.ai/docs/api-reference/endpoints) | `RECRAFT_API_KEY` | `generate` |
+| [`runway`](https://docs.dev.runwayml.com/api/) | `RUNWAYML_API_SECRET` | `generate`, `status` |
+| [`luma`](https://docs.lumalabs.ai/reference/creategeneration) | `LUMAAI_API_KEY` | `generate`, `status` |
+| [`kling`](https://klingai.com/global/dev/document-api/apiReference/model/textToVideo) | `KLING_ACCESS_TOKEN` | `generate`, `status` |
+| [`heygen`](https://docs.heygen.com/reference/create-video) | `HEYGEN_API_KEY` | `generate` |
+| [`prodia`](https://docs.prodia.com/reference/async/) | `PRODIA_TOKEN` | `generate`, `status` |
+
+The 40 additions have offline request-contract coverage. Refer to the
+[certification manifest](../providers/certification.json) for live evidence.

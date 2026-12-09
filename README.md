@@ -29,6 +29,8 @@ Version 1.2.0 adds persistent process-local state, optional strict concurrent ac
 
 Import `src/ai_sdk.kujo` and `src/providers.kujo` into your application, or run the bundled example below. AI SDK is a library and has no separate CLI. The `driver` and `openai_compatible_driver` exports support provider extensions.
 
+The source registry provides 75 integrations with copyable setup instructions. See the [provider setup guide](docs/PROVIDER_SETUP.md).
+
 Read the [adoption guide](docs/ADOPTION_GUIDE.md) for operational controls or [build your first provider](docs/BUILD_YOUR_FIRST_PROVIDER.md) for a custom endpoint.
 
 Before deployment, test your chosen provider, pin package and runtime versions, set endpoint and usage policies, and connect observability hooks. Offline tests verify SDK behavior; they do not certify a provider or deployment environment.
