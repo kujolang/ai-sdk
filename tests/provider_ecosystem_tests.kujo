@@ -226,3 +226,14 @@ test "provider operations bound serialized UTF-8 request bytes" {
     })
     assert_equal(result["error"]["code"], "request_too_large")
 }
+
+test "direct provider operations normalize malformed transport statuses" {
+    client := create_client(configure_provider("jina", "embed-model", {})["provider"], "")
+    result := jina_read(client, "https://example.org/", {"transport": func(url, request) {
+        return Ok({"status":"200","body":"{}"})
+    }})
+    assert_false(result["ok"])
+    assert_equal(result["status_code"], 0)
+    assert_equal(result["error"]["code"], "transport_error")
+    assert_false(result["error"]["retryable"])
+}

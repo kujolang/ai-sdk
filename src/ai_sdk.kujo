@@ -955,6 +955,16 @@ func fixture_response_impl(client, payload) {
 	}
 }
 
+func transport_http_status(response) {
+    status := dict_get_or(response, "_status", dict_get_or(response, "status", null))
+    if type(status) != "int" || status < 100 || status > 599 { return 0 }
+    return status
+}
+
+func invalid_transport_http_status(client) {
+    return standard_error_response_impl(client, "transport_error", "Transport response must include an integer HTTP status from 100 to 599.", 0, null, false)
+}
+
 func response_size_guardrail_error(client, status_code, body_text, resolved_options) {
 	max_raw_response_bytes := dict_get_or(resolved_options, "max_raw_response_bytes", 0)
 	if max_raw_response_bytes <= 0 {
@@ -2106,7 +2116,11 @@ func execute_embeddings_request_once(client, payload, resolved_options, attempt,
  }
 	match http_result {
 		case Ok(response): {
-			status_code := dict_get_or(response, "_status", dict_get_or(response, "status", 0))
+			status_code := transport_http_status(response)
+			if status_code == 0 {
+				result := invalid_transport_http_status(client)
+				return finalize_request_result(result, resolved_options, attempt, started_at, trace_id, request_id)
+			}
 			body_text := dict_get_or(response, "_body", dict_get_or(response, "body", ""))
 
 			size_guardrail_error := response_size_guardrail_error(client, status_code, body_text, resolved_options)
@@ -3237,7 +3251,11 @@ func execute_request_once(client, messages, options, resolved_options, payload, 
  }
 	match http_result {
 		case Ok(response): {
-			status_code := dict_get_or(response, "_status", dict_get_or(response, "status", 0))
+			status_code := transport_http_status(response)
+			if status_code == 0 {
+				result := invalid_transport_http_status(client)
+				return finalize_request_result(result, resolved_options, attempt, started_at, trace_id, request_id)
+			}
 			body_text := dict_get_or(response, "_body", dict_get_or(response, "body", ""))
 
 			size_guardrail_error := response_size_guardrail_error(client, status_code, body_text, resolved_options)
@@ -4110,7 +4128,10 @@ export func execute_provider_operation(client, operation, base_url, path, method
     try { response = transport(url, transport_options(request,{...resolved,"on_transport_chunk":null},credential)) } except err { response = null }
     match response {
         case Ok(value): {
-            status := dict_get_or(value, "_status", dict_get_or(value, "status", 0))
+            status := transport_http_status(value)
+            if status == 0 {
+                return finalize_request_result(invalid_transport_http_status(client), resolved, 0, started_at, trace_id, request_id)
+            }
             body := dict_get_or(value, "_body", dict_get_or(value, "body", ""))
             size_error := response_size_guardrail_error(client, status, body, resolved)
             if size_error != null {

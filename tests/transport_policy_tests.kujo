@@ -69,3 +69,23 @@ test "credential carrying extension headers disable redirects in chat and embedd
     options["headers"] = {"x-tenant-routing":"fixture-key"}
     assert_equal(embeddings(client,"fixture text",options)["error"]["code"],"network_error")
 }
+
+test "malformed transport HTTP statuses produce terminal normalized errors" {
+    client := create_client(openai_provider(), "fixture-key")
+    for status in ["200", null, 42, 600, 200.5] {
+        options := {"max_retries": 3, "transport": func(url, request) {
+            return Ok({"_status": status, "_body": "{}"})
+        }}
+        for result in [
+            chat_completion(client, [], options),
+            chat_completion_stream(client, [], options, null),
+            embeddings(client, "x", options),
+        ] {
+            assert_false(result["ok"])
+            assert_equal(result["status_code"], 0)
+            assert_equal(result["error"]["code"], "transport_error")
+            assert_false(result["error"]["retryable"])
+            assert_equal(result["observability"]["start_count"], 1)
+        }
+    }
+}

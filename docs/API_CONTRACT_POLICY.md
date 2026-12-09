@@ -104,3 +104,5 @@ Native downloads now enforce configured positive raw response limits during read
 ### Fallback governance validation follow-up
 
 Fallback entry overrides now pass the same mode/backend validation as public calls. Strict mode remains incompatible with a provider fallback chain, including when introduced by an entry override. Unknown modes and atomic-only backends in best-effort mode return terminal `state_backend_error` before fallback transport or accounting. The primary call may already have failed before an invalid fallback is reached. Valid best-effort fallback and the 1.0.0 response shape remain unchanged.
+
+An injected transport returning `Ok(response)` must supply an integer HTTP status from 100 through 599 as `_status` or `status`. A missing or invalid status now yields a non-retryable `transport_error` with `status_code: 0` in chat, streaming, embeddings, and provider operations.
