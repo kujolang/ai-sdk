@@ -652,8 +652,8 @@ kujo run scripts/stress_harness.kujo
 - Run contract tests before pushing.
 - Keep response-contract changes backward-compatible whenever possible.
 - Document any breaking contract changes in this README.
-- CI installs the published Kujo 1.6.0 runtime through an immutable checksum-verifying setup action.
-- Runtime compatibility checks also run through .github/workflows/compatibility-matrix.yml for Kujo 1.5.0 and 1.6.0.
+- CI installs the published Kujo 1.11.0 runtime through an immutable checksum-verifying setup action.
+- Runtime compatibility checks also run through .github/workflows/compatibility-matrix.yml for Kujo 1.5.0, 1.6.0, and 1.11.0.
 - `.github/workflows/release-validation.yml` runs contract checks and requires live-provider smoke evidence for published releases.
 - Release/prerelease events require live-provider smoke evidence (provider secret required), with manual-only override on `workflow_dispatch`.
 - Release quality thresholds are enforced via scripts/release_quality_gates.sh.
