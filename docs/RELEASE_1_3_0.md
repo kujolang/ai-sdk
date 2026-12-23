@@ -17,3 +17,7 @@ kennel validate
 ```
 
 Fallback routes now resolve their own credentials and custom headers. Configure each route explicitly. A custom transport must provide a valid HTTP status. Retry handling respects provider delay guidance and preserves request identity.
+
+## Live-provider waiver
+
+On December 23, 2026, the maintainer approved offline verification for v1.3.0 only. No live-provider success is claimed. All other checks remain required. Future tags still require live-provider evidence unless separately approved.
