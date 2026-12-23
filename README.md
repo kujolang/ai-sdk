@@ -1,6 +1,6 @@
 # AI SDK
 
-[![Version](https://img.shields.io/badge/version-1.2.0-black)](https://github.com/kujolang/ai-sdk/releases/tag/v1.2.0)
+[![Version](https://img.shields.io/badge/version-1.3.0-black)](https://github.com/kujolang/ai-sdk/releases/tag/v1.3.0)
 [![License](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 [![built with Kujo](https://img.shields.io/badge/built%20with-Kujo-white.svg)](https://github.com/kujolang/kujo)
 
@@ -14,16 +14,18 @@ Run `examples/provider_quickstart.kujo -- PROVIDER setup` to get install steps a
 
 ## Install
 
-AI SDK 1.2.0 requires Kujo 1.6.0 or newer. Install with Kennel 1.1.0 or newer:
+AI SDK 1.3.0 requires Kujo 1.6.0 or newer. Install with Kennel 1.1.0 or newer:
 
 ```bash
-kennel add ai-sdk@1.2.0
+kennel add github:kujolang/ai-sdk@v1.3.0 --alias ai-sdk
 kennel install
 ```
 
 The response, provider-driver, and model-catalog contracts remain at 1.0.0. The full local release gates also pass on Kujo 1.5.0, though the declared minimum remains 1.6.0. Offline fixtures need no provider key.
 
-Version 1.2.0 adds persistent process-local state, optional strict concurrent accounting, and native redirect/download controls. Incremental transport callbacks require a runtime with `http_stream_collect`; published Kujo 1.5.0 and 1.6.0 reject that option before network I/O. Existing buffered streaming still works. See [the release notes](docs/RELEASE_1_2_0.md) for compatibility and verification details.
+Version 1.3.0 adds forty provider registrations and unifies setup for presets and packages. It is verified on Kujo 1.11.0.
+
+Version 1.2.0 added persistent process-local state, optional strict concurrent accounting, and native redirect/download controls. Incremental transport callbacks require a runtime with `http_stream_collect`; published Kujo 1.5.0 and 1.6.0 reject that option before network I/O. Existing buffered streaming still works. See [the release notes](docs/RELEASE_1_2_0.md) for compatibility and verification details.
 
 ## Start here
 

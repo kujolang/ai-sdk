@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 - 2026-12-23
 
+- Verify compatibility with the official Kujo 1.11.0 release.
+- Register forty additional providers, respect retry delays and preserve offline operation boundaries. Registration alone does not certify live provider behavior.
 - Return a terminal transport error when a custom transport supplies a missing or invalid HTTP status.
 
 - Unified setup for 35 cataloged integrations. The 20 packaged SDK drivers use their existing protocols through `configure_provider`. Five standalone cloud and media packages return native clients from the same entry point. The quickstart emits pinned installation commands and starter code for each provider.
