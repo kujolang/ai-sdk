@@ -1,0 +1,27 @@
+from src.ai_sdk import create_client, create_message, chat_completion
+from src.providers import openai_provider
+
+let client := create_client(openai_provider(), "fixture-key")
+let messages := [create_message("user", "Write a one-line release note. The app now saves drafts offline and syncs when you reconnect.")]
+
+func attempt(limit) {
+    print(to_json({"max_tokens":limit}))
+    let result := chat_completion(client, messages, {
+        "max_total_tokens_per_request": 512,
+        "max_tokens": limit,
+        "max_retries": 0,
+        "transport": func(url, options) {
+            try {
+                let request := parse_json(options["_body"])
+                print(to_json({"fixture_received":request["max_tokens"]}))
+            } except err {error(to_string(err))}
+            return Ok({"_status":200, "_body":to_json({"choices":[{"message":{"content":"Drafts now save offline and sync when you reconnect."}, "finish_reason":"stop"}]})})
+        }
+    })
+    return result
+}
+let first := attempt(4096)
+print(to_json(first))
+if first["error"]["code"] == "governance_budget_exceeded" {
+    print(to_json(attempt(96)))
+}

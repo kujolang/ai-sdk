@@ -1,0 +1,24 @@
+{
+  "Request": {
+    "max_tokens": 4096
+  },
+  "Blocked": {
+    "budget_type": "per_request_tokens",
+    "max_total_tokens_per_request": 512,
+    "planned_tokens": 4120,
+    "code": "governance_budget_exceeded",
+    "status_code": 429
+  },
+  "Revised": {
+    "max_tokens": 96,
+    "estimated_prompt_tokens": 24,
+    "estimated_total": 120
+  },
+  "Transport": {
+    "fixture_received": 96
+  },
+  "Reply": {
+    "status_code": 200,
+    "output_text": "Drafts now save offline and sync when you reconnect."
+  }
+}
