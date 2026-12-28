@@ -1,0 +1,42 @@
+1
+00:00:00,080 --> 00:00:02,356
+Stop hunting through setup guides.
+
+2
+00:00:04,080 --> 00:00:07,956
+Kujo lists seventy-five provider
+integrations in one place.
+
+3
+00:00:08,080 --> 00:00:11,129
+Run locally with Ollama or LM Studio.
+
+4
+00:00:12,080 --> 00:00:15,874
+Explore Anthropic,
+OpenAI, Gemini, and more.
+
+5
+00:00:16,080 --> 00:00:19,325
+From speech to video, check
+what each one supports.
+
+6
+00:00:20,080 --> 00:00:22,849
+Watch an agent inspect
+Ollama for streaming.
+
+7
+00:00:24,080 --> 00:00:27,280
+Then it asks for setup and
+gets the pinned package.
+
+8
+00:00:28,080 --> 00:00:30,819
+Plus starter code for
+its first chat request.
+
+9
+00:00:32,080 --> 00:00:35,865
+Explore all seventy-five
+in the Kujo AI SDK.

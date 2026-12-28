@@ -1,0 +1,17 @@
+Stop hunting through setup guides.
+
+Kujo lists seventy-five provider integrations in one place.
+
+Run locally with Ollama or LM Studio.
+
+Explore Anthropic, OpenAI, Gemini, and more.
+
+From speech to video, check what each one supports.
+
+Watch an agent inspect Ollama for streaming.
+
+Then it asks for setup and gets the pinned package.
+
+Plus starter code for its first chat request.
+
+Explore all seventy-five in the Kujo AI SDK.

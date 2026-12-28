@@ -1,0 +1,59 @@
+{
+  "model_id": "eleven_v4",
+  "voice_id": "eXpIbVcVbLo8ZJQDlDnl",
+  "settings": {
+    "stability": 0.5
+  },
+  "bed_db": 0,
+  "duck_db": 8,
+  "attack_ms": 180,
+  "release_ms": 350,
+  "cues": [
+    {
+      "start": 0.08,
+      "end": 3.98,
+      "text": "Stop hunting through setup guides."
+    },
+    {
+      "start": 4.08,
+      "end": 7.98,
+      "text": "Kujo lists seventy-five provider integrations in one place."
+    },
+    {
+      "start": 8.08,
+      "end": 11.98,
+      "text": "Run locally with Ollama or LM Studio.",
+      "spoken": "Run locally with Ollama or L M Studio."
+    },
+    {
+      "start": 12.08,
+      "end": 15.98,
+      "text": "Explore Anthropic, OpenAI, Gemini, and more."
+    },
+    {
+      "start": 16.08,
+      "end": 19.98,
+      "text": "From speech to video, check what each one supports."
+    },
+    {
+      "start": 20.08,
+      "end": 23.98,
+      "text": "Watch an agent inspect Ollama for streaming."
+    },
+    {
+      "start": 24.08,
+      "end": 27.98,
+      "text": "Then it asks for setup and gets the pinned package."
+    },
+    {
+      "start": 28.08,
+      "end": 31.98,
+      "text": "Plus starter code for its first chat request."
+    },
+    {
+      "start": 32.08,
+      "end": 35.98,
+      "text": "Explore all seventy-five in the Kujo AI SDK."
+    }
+  ]
+}
