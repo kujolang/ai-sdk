@@ -1,0 +1,60 @@
+{
+  "model_id": "eleven_v4",
+  "voice_id": "eXpIbVcVbLo8ZJQDlDnl",
+  "settings": {
+    "stability": 0.5
+  },
+  "bed_db": 0,
+  "duck_db": 8,
+  "attack_ms": 180,
+  "release_ms": 350,
+  "cues": [
+    {
+      "start": 0.08,
+      "end": 3.98,
+      "text": "Stop oversized requests before they reach your AI provider."
+    },
+    {
+      "start": 4.08,
+      "end": 7.98,
+      "text": "Your agent needs one line of release notes."
+    },
+    {
+      "start": 8.08,
+      "end": 11.98,
+      "text": "But it asks for over four thousand output tokens."
+    },
+    {
+      "start": 12.08,
+      "end": 15.98,
+      "text": "Kujo’s AI SDK checks your limit first.",
+      "spoken": "Koojo’s A I S D K checks your limit first."
+    },
+    {
+      "start": 16.08,
+      "end": 19.98,
+      "text": "Over budget. The request never leaves."
+    },
+    {
+      "start": 20.08,
+      "end": 23.98,
+      "text": "Your agent reads the error and lowers the output limit."
+    },
+    {
+      "start": 24.08,
+      "end": 27.98,
+      "text": "Same prompt. Now it fits."
+    },
+    {
+      "start": 28.08,
+      "end": 31.98,
+      "text": "Only the smaller request reaches our test provider."
+    },
+    {
+      "start": 32.08,
+      "end": 35.98,
+      "text": "Kujo AI SDK.",
+      "spoken": "Koojo A I S D K."
+    }
+  ]
+}

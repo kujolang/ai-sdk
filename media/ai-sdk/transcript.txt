@@ -1,0 +1,17 @@
+Stop oversized requests before they reach your AI provider.
+
+Your agent needs one line of release notes.
+
+But it asks for over four thousand output tokens.
+
+Kujo’s AI SDK checks your limit first.
+
+Over budget. The request never leaves.
+
+Your agent reads the error and lowers the output limit.
+
+Same prompt. Now it fits.
+
+Only the smaller request reaches our test provider.
+
+Kujo AI SDK.

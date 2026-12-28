@@ -1,0 +1,40 @@
+1
+00:00:00,080 --> 00:00:03,943
+Stop oversized requests before
+they reach your AI provider.
+
+2
+00:00:04,080 --> 00:00:06,954
+Your agent needs one
+line of release notes.
+
+3
+00:00:08,080 --> 00:00:11,616
+But it asks for over four
+thousand output tokens.
+
+4
+00:00:12,080 --> 00:00:15,623
+Kujo’s AI SDK checks your limit first.
+
+5
+00:00:16,080 --> 00:00:19,438
+Over budget. The request never leaves.
+
+6
+00:00:20,080 --> 00:00:23,311
+Your agent reads the error
+and lowers the output limit.
+
+7
+00:00:24,080 --> 00:00:26,376
+Same prompt. Now it fits.
+
+8
+00:00:28,080 --> 00:00:31,043
+Only the smaller request
+reaches our test provider.
+
+9
+00:00:32,080 --> 00:00:34,386
+Kujo AI SDK.

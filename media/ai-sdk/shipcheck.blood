@@ -1,0 +1,76 @@
+/// Gantry lowers a sample build onto the inspection platform.
+namespace bloodshot.shipcheck
+
+priv const BG: ui.Color = ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
+priv const PAPER: ui.Color = ui.Color.srgb(0u8, 0u8, 0u8, 1.0)
+priv const INK: ui.Color = ui.Color.srgb(0u8, 0u8, 0u8, 1.0)
+priv const GRAPHITE: ui.Color = ui.Color.srgb(78u8, 78u8, 78u8, 1.0)
+priv const DIM: ui.Color = ui.Color.srgb(236u8, 236u8, 236u8, 1.0)
+
+priv fn panel(mut v: ui.View<bloodshot.PreviewMsg>, key: str, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
+    let _ = bloodshot.draw_panel_spec(mut v, key, ui.Rect.new(x, y, w, h), bloodshot.PanelSpec { fill: ink })
+}
+
+@derive(Copy)
+pub struct Index { pub left: f32 }
+
+impl bloodshot.Painter for Index {
+    fn draw(r: Index, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let t = sample.t_ns
+        let root = v.style(ui.Style { bg: .Some(BG) })
+        v.stack("root", ui.Box { style: root, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            let move_in = bloodshot.ramp(t,bloodshot.ms(120),bloodshot.ms(2200))
+            let lower = bloodshot.ramp(t,bloodshot.ms(2320),bloodshot.ms(1120))
+            let retract = bloodshot.ramp(t,bloodshot.ms(3600),bloodshot.ms(850))
+            let scan = bloodshot.ramp(t,bloodshot.ms(4460),bloodshot.ms(2300))
+            let x = 86.0 + (r.left-196.0)*move_in*move_in*(3.0-2.0*move_in)
+            let y = 183.0 + 86.0*lower*lower*(3.0-2.0*lower)
+            let hook = y-19.0-120.0*retract
+            panel(mut v,"beam",60.0,94.0,840.0,8.0,INK)
+            panel(mut v,"hoist",x+36.0,86.0,148.0,34.0,INK)
+            for i in 0..2 {
+                let dx = i.to_f32()*120.0
+                panel(mut v,"line$i",x+48.0+dx,114.0,4.0,hook-110.0,INK)
+                panel(mut v,"cap$i",x+45.0+dx,95.0,11.0,11.0,BG)
+            }
+            panel(mut v,"grab",x+16.0,hook,188.0,19.0,INK)
+            panel(mut v,"body",x,y,220.0,119.0,INK)
+            for j in 0..12 {
+                panel(mut v,"rib$j",x+11.0+j.to_f32()*17.0,y+9.0,9.0,101.0,GRAPHITE)
+            }
+            panel(mut v,"badge",x+76.0,y+38.0,68.0,43.0,BG)
+            for k in 0..9 {
+                panel(mut v,"code$k",x+83.0+k.to_f32()*6.0,y+45.0,3.0,29.0,INK)
+            }
+            panel(mut v,"dock",330.0,388.0,300.0,16.0,INK)
+            panel(mut v,"floor",60.0,413.0,840.0,4.0,INK)
+            panel(mut v,"beamline",60.0+289.0*lower+257.0*scan,233.0,5.0,153.0,bloodshot.mix_color(BG,INK,scan))
+        }
+    }
+}
+priv fn index_scene() -> bloodshot.Scene<Index> needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Lift")
+    let end = bloodshot.ms(8500)
+    seq.seek(end)
+    let track = audio.sfx.Track.new(end, 48000u32)
+    track.add_anticipation_riser(0.15, 2.0, -25.0)
+    track.add_harmonic_tick(3.44, 130.0, -0.2, -14.0)
+    track.add_harmonic_tick(4.48, 640.0, 0.1, -18.0)
+    track.add_harmonic_tick(6.78, 200.0, 0.3, -15.0)
+    let path = "target/shipcheck.wav"
+    bloodshot.write_wav_i16(path, track.master_clean(-21.5, -2.5))?
+    bloodshot.Scene<Index> {
+        title: "ShipCheck", duration_ns: end, tl: seq.compile_timeline()?
+        spec: bloodshot.CanvasSpec { fps: bloodshot.Fps(24u32), ..bloodshot.CanvasSpec.hd1080p60() }
+        rig: Index { left: 480.0 }
+        audio: [bloodshot.AudioClip.single(path)]
+    }
+}
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        try { bloodshot.run_cli(index_scene()?) } catch {
+            e => { std.sys.Stdio.eprintln(e.detail); 1u8 }
+        }
+    }
+}
