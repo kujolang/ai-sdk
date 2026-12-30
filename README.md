@@ -761,3 +761,7 @@ The SDK retains the existing collected response and body limits. It requires
 a finish reason, limits SSE frames to 64 KiB and accepts up to 4096 JSON
 events. Do not log raw transport chunks. Older SDKs can ignore the option,
 so pin a version with this capability when early delivery is required.
+
+Live SSE accepts a single choice at index zero. A usage-only event can
+follow its finish marker. Multiple choices, malformed choice lists and
+further choice data after finish terminate delivery with an error.

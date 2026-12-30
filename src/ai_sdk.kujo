@@ -3170,6 +3170,7 @@ func live_sse_reader(client, raw, emit) {
     data := []
     frame_bytes := 0
     events := []
+    finished := false
     terminal := false
     held := []
     joined := ""
@@ -3209,6 +3210,26 @@ func live_sse_reader(client, raw, emit) {
             if len(events) >= 4096 { return false }
             parsed := append_sse_event([], payload, true)
             if has_key(parsed[0], "error") { return false }
+            # The live callback exposes only one choice. Reject ambiguous
+            # streams before publishing a delta, including late content.
+            choices := dict_get_or(parsed[0], "choices", [])
+            if type(choices) != "array" || len(choices) > 1 { return false }
+            if len(choices) == 0 {
+                if type(dict_get_or(parsed[0], "usage", null)) != "dict" { return false }
+            } else {
+                choice := choices[0]
+                if finished || type(choice) != "dict" { return false }
+                index := dict_get_or(choice, "index", 0)
+                if type(index) != "int" || index != 0 { return false }
+                reason := dict_get_or(choice, "finish_reason", null)
+                if type(reason) != "null" {
+                    if type(reason) != "string" || trim(reason) == "" { return false }
+                    finished = true
+                }
+                if !finished || has_key(choice, "delta") {
+                    if type(dict_get_or(choice, "delta", null)) != "dict" { return false }
+                }
+            }
             events = push(events, parsed[0])
             for delta in collect_stream_delta_chunks(parsed) {
                 held = push(held,delta)

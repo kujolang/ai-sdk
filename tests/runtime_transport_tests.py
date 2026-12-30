@@ -165,6 +165,10 @@ assert_equal(result["emitted_events"][2]["type"],"done")
             for name, body, action, visible in [
                 ("cancel", first + end, "return false", "visible"),
                 ("throw", first + end, 'throw "fixture failure"', "visible"),
+                ("after-finish", first + end.split(b'data: [DONE]')[0] + first + end, "return true", "visible"),
+                ("bad-choices", first + b'data: {"choices":"oops"}\n\n' + end, "return true", "visible"),
+                ("empty-object", first + b'data: {}\n\n' + end, "return true", "visible"),
+                ("multi-choice", first + b'data: {"choices":[{},{}]}\n\n' + end, "return true", "visible"),
                 ("missing-finish", first, "return true", "visible"),
                 ("broken", first + b'data: {\n\n' + end, "return true", "visible"),
                 ("credential", split_key + end, "return true", ""),
