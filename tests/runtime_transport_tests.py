@@ -189,6 +189,8 @@ result := chat_completion_stream(client, [], {{"live_sse":true,"max_retries":3}}
 }})
 assert_equal(result["ok"],false)
 assert_equal(contains(to_json(result),"fixture-key"),0)
+assert_equal(len(result["emitted_events"]),{2 if visible else 1})
+assert_equal(result["emitted_events"][{1 if visible else 0}]["type"],"error")
 '''
                     self.run_kujo(code, interpreter)
                     self.assertEqual(self.marker.read_text(), visible)

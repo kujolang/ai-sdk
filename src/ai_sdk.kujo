@@ -4033,6 +4033,10 @@ func chat_completion_stream_impl(client, messages, options, on_event) {
 	emitted_events := []
 	live_requested := dict_get_or(stream_options,"live_sse",false) == true
 	if live_requested {
+		resolved := resolve_chat_options(client, stream_options)
+		if resolved["offline_fixture"] || len(resolved["fallback_providers"]) > 0 {
+			return standard_error_response_impl(client,"config_error","Live SSE requires a single native route without fixture or fallback.",0,null,false)
+		}
 		if dict_get_or(client["driver"],"id","") != "openai-compatible" || type(on_event) != "function" {
 			return standard_error_response_impl(client,"unsupported_feature","Live SSE requires an OpenAI-compatible driver and callback.",0,null,false)
 		}
@@ -4042,35 +4046,35 @@ func chat_completion_stream_impl(client, messages, options, on_event) {
 		if type(dict_get_or(stream_options,"on_transport_chunk",null)) == "null" {
 			stream_options["on_transport_chunk"] = func(chunk) { return true }
 		}
+		delivered := []
 		stream_options["_live_delta"] = func(text) {
+			if type(text) == "null" { return delivered }
 			event := {"type":"delta","delta":text,"done":false,"provisional":true}
+			delivered = push(delivered, event)
 			try { return on_event(event) != false } except _ { return false }
 		}
 	}
 	result := guarded_chat(client, messages, stream_options)
+	if live_requested {
+		emitted_events = stream_options["_live_delta"](null)
+	}
 
 	if result["ok"] {
 		delta_chunks := []
 		raw := dict_get_or(result, "raw", null)
-		if type(raw) == "dict" {
+		if !live_requested && type(raw) == "dict" {
 			stream_events := dict_get_or(raw, "stream_events", null)
 			if type(stream_events) == "array" {
 				delta_chunks := collect_stream_delta_chunks(stream_events)
 			}
 		}
 
-		if len(delta_chunks) == 0 {
+		if !live_requested && len(delta_chunks) == 0 {
 			delta_chunks := chunk_text_for_stream(result["output_text"])
 		}
 
 		i := 0
-		if live_requested {
-			for piece in delta_chunks {
-				emitted_events = push(emitted_events, {"type":"delta","delta":piece,"done":false,"provisional":true})
-			}
-			i = len(delta_chunks)
-		}
-		while i < len(delta_chunks) {
+		while !live_requested && i < len(delta_chunks) {
 			event := {
 				"type": "delta",
 				"delta": delta_chunks[i],
