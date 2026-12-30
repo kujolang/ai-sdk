@@ -155,6 +155,27 @@ assert_equal(result["emitted_events"][2]["type"],"done")
                 self.assertEqual(self.marker.read_text(), "firsté")
         self.assertEqual(self.counts["/stream"], 2)
 
+    def test_live_private_denial_is_distinct_and_terminal(self):
+        if not self.has_collector():
+            self.skipTest("live SSE requires runtime collector")
+        for interpreter in (True, False):
+            code = f'''from src.providers import openai_provider
+from src.ai_sdk import create_client, chat_completion_stream
+p := openai_provider()
+p["base_url"] = "http://127.0.0.1:{self.server.server_port}"
+p["allow_insecure_localhost"] = true
+p["chat_path"] = "/denied-live"
+client := create_client(p, "fixture-key")
+result := chat_completion_stream(client, [], {{"live_sse":true}}, func(event) {{ return true }})
+assert_equal(result["ok"],false)
+assert_equal(result["error"]["code"],"endpoint_policy_violation")
+assert_equal(result["error"]["retryable"],false)
+assert_equal(contains(result["error"]["message"],"127.0.0.1"),0)
+assert_equal(contains(to_json(result),"fixture-key"),0)
+'''
+            self.run_kujo(code, interpreter, ("--deny-private-net",))
+            self.assertEqual(self.counts.get("/denied-live", 0), 0)
+
     def test_live_failures_do_not_replay(self):
         if not self.has_collector():
             self.skipTest("live SSE requires runtime collector")

@@ -3473,6 +3473,11 @@ func execute_request_once(client, messages, options, resolved_options, payload, 
 		}
 		case Err(error): {
 			result := transport_error_result(client, error, resolved_options, request_context)
+			if type(live) == "function" && dict_get_or(request_context, "native_transport", false) {
+				if contains(to_string(error), "blocked by outbound destination policy 'deny_private'") {
+					result = standard_error_response_impl(client, "endpoint_policy_violation", "Runtime destination policy deny_private blocked the live request.", 403, null, false)
+				}
+			}
 			return finalize_request_result(result, resolved_options, attempt, started_at, trace_id, request_id)
 		}
 		case other: {

@@ -765,3 +765,7 @@ so pin a version with this capability when early delivery is required.
 Live SSE accepts a single choice at index zero. A usage-only event can
 follow its finish marker. Multiple choices, malformed choice lists and
 further choice data after finish terminate delivery with an error.
+
+A native live request refused by the runtime's `deny_private` destination
+policy returns nonretryable `endpoint_policy_violation`. This is a local
+policy decision. No provider response is required.
