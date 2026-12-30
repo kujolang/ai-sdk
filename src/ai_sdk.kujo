@@ -1421,7 +1421,10 @@ func apply_governance_post_response(client, result, messages, payload, resolved_
 func account_reported_failure(client, result, usage, resolved_options) {
     if dict_get_or(usage, "total_tokens", 0) <= 0 { return result }
     accounted := apply_usage_governance(client, {"usage":usage}, 0, resolved_options)
-    if has_key(accounted, "error") { return accounted }
+    if has_key(accounted, "error") { result = accounted }
+    # Agent budgets consume the returned usage independently of SDK state.
+    # Keep arbitrary provider metadata out of terminal errors.
+    result["usage"] := {...usage, "provider_usage":null}
     return result
 }
 

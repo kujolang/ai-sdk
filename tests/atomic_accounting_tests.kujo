@@ -188,6 +188,8 @@ test "invalid indexed batches consume reported usage once before the next strict
   }
   first := embeddings(create_client(provider,"key"), ["a","b"], options)
   assert_equal(first["error"]["code"], "invalid_response")
+  assert_equal(first["usage"]["total_tokens"],7)
+  assert_equal(first["usage"]["provider_usage"],null)
   assert_equal(first["observability"]["complete_count"], 1)
   assert_equal(first["observability"]["retry_count"], 0)
   prefix := "ai_sdk:" + id + ":governance_"
@@ -212,6 +214,7 @@ test "rejected embedding usage preserves budget rejection without replaying the 
  })
  assert_equal(result["error"]["code"],"governance_budget_exceeded")
  assert_equal(result["observability"]["retry_count"],0)
+ assert_equal(result["usage"]["total_tokens"],9)
  assert_equal(backend["get"]("ai_sdk:jina:governance_tokens_used",0),9)
  assert_true(backend["reset"]())
 }

@@ -769,3 +769,9 @@ further choice data after finish terminate delivery with an error.
 A native live request refused by the runtime's `deny_private` destination
 policy returns nonretryable `endpoint_policy_violation`. This is a local
 policy decision. No provider response is required.
+
+When a live stream stops after reporting usage or an indexed embedding
+response fails validation with reported usage, the error carries the
+normalized token counts in `usage`. This lets an enclosing agent account for
+the failed attempt even without SDK rolling budgets. The error omits raw
+provider usage metadata. Do not add the same attempt twice to a shared ledger.

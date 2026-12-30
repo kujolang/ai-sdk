@@ -207,6 +207,7 @@ result := chat_completion_stream(create_client(p, "fixture-key"), [], options, f
  return true
 }})
 assert_equal(result["ok"],{str(name == "success").lower()})
+if {tokens} > 0 {{ assert_equal(result["usage"]["total_tokens"],{tokens}) }}
 assert_equal(backend["get"]("ai_sdk:openai:governance_tokens_used",0),{tokens})
 assert_true(backend["reset"]())
 '''
