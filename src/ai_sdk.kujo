@@ -2170,11 +2170,12 @@ func execute_embeddings_request_once(client, payload, resolved_options, attempt,
 			}
 
             registered := dict_get_or(client["provider"], "registered_provider", false)
-            if registered {
+            indexed := dict_get_or(resolved_options, "indexed_embeddings", false)
+            if registered || indexed {
                 expected_count := 1
                 if type(payload["input"]) == "array" { expected_count = len(payload["input"]) }
                 dimension := dict_get_or(payload, "dimensions", dict_get_or(payload, "output_dimension", null))
-                if !valid_embedding_batch(data, expected_count, dimension) {
+                if (indexed && dict_get_or(data, "model", null) != payload["model"]) || !valid_embedding_batch(data, expected_count, dimension) {
                     result := standard_error_response_impl(client, "invalid_response", "Provider returned an invalid embedding batch.", status_code, null, false)
                     # Validation can reject the vectors after the provider has billed the call.
                     # This terminal path never reaches the normal success accounting hook.
@@ -2188,6 +2189,13 @@ func execute_embeddings_request_once(client, payload, resolved_options, attempt,
 				decoded := driver_hook(client, "decode_embeddings", {"status_code": status_code, "data": data, "body_text": body_text, "fallback_model": payload["model"]})
 				if decoded["ok"] { result = semantic_embeddings_result(client, status_code, decoded["value"]) } else { result = standard_error_response_impl(client, "invalid_response", decoded["error"], status_code, null, false) }
 			}
+            if indexed && result["ok"] {
+                # Reorder normalized entries only. Raw retains the wire sequence.
+                ordered := []
+                for row in result["embeddings"] { ordered = push(ordered, null) }
+                for row in result["embeddings"] { ordered[row["index"]] = row }
+                result["embeddings"] = ordered
+            }
             if registered && result["ok"] {
                 source := "unavailable"
                 if provider_usage_available(dict_get_or(data, "usage", null)) { source = "provider" }
@@ -2214,13 +2222,28 @@ func execute_embeddings_request_once(client, payload, resolved_options, attempt,
 }
 
 func embeddings_impl(client, input_value, options) {
+    indexed := dict_get_or(options, "indexed_embeddings", false)
+    if type(indexed) != "bool" {
+        return standard_error_response_impl(client, "config_error", "indexed_embeddings must be a boolean.", 0, null, false)
+    }
 	fallback_disabled := false
 	if type(options) == "dict" {
 		fallback_disabled := dict_get_or(options, "_fallback_disabled", false)
 	}
 
 	resolved_options := resolve_chat_options(client, options)
-	if !fallback_disabled {
+	if indexed {
+        if dict_get_or(client["driver"], "id", "") != "openai-compatible" || resolved_options["offline_fixture"] {
+            return standard_error_response_impl(client, "unsupported_feature", "Indexed embeddings require a live OpenAI-compatible driver.", 0, null, false)
+        }
+        if type(resolved_options["model"]) != "string" || trim(resolved_options["model"]) == "" {
+            return standard_error_response_impl(client, "config_error", "Indexed embeddings require a model.", 0, null, false)
+        }
+        # An alternate provider can silently change the embedding space.
+        fallback_disabled = true
+        resolved_options["indexed_embeddings"] := true
+    }
+    if !fallback_disabled {
 		fallback_providers := dict_get_or(resolved_options, "fallback_providers", [])
 		if type(fallback_providers) == "array" {
 			if len(fallback_providers) > 0 {
@@ -2307,7 +2330,7 @@ func embeddings_impl(client, input_value, options) {
 	}
 
 	payload := build_embeddings_payload_with_resolved(client, input_value, options, resolved_options)
-    if dict_get_or(client["provider"], "registered_provider", false) {
+    if indexed || dict_get_or(client["provider"], "registered_provider", false) {
         inputs := input_value
         if type(inputs) == "string" { inputs = [inputs] }
         if type(inputs) != "array" || len(inputs) == 0 || len(inputs) > 1000 {

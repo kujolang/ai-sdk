@@ -98,6 +98,55 @@ class TransportTests(unittest.TestCase):
         result = subprocess.run(command, cwd=ROOT, text=True, capture_output=True, timeout=25)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout
+    def test_indexed_embeddings(self):
+        good = [{"index": i, "embedding": [i, 1]} for i in [2, 1, 0]]
+        for interpreter in [False, True]:
+            for case, model, rows in [
+                ("legacy", "space", good), ("ordered", "space", good),
+                ("duplicate", "space", [good[0], good[0], good[2]]),
+                ("missing", "space", good[1:]), ("wrong-model", "other", good),
+                ("omitted-model", None, good),
+                ("shape", "space", [{"index": 2, "embedding": [2]}] + good[1:]),
+                ("invalid", "space", [{"index": 2, "embedding": ["2", 1]}] + good[1:]),
+                ("negative", "space", [{"index": -1, "embedding": [2, 1]}] + good[1:]),
+                ("absent", "space", [{"embedding": [2, 1]}] + good[1:]),
+                ("fraction", "space", [{"index": 0.5, "embedding": [2, 1]}] + good[1:]),
+            ]:
+                with self.subTest(case=case, interpreter=interpreter):
+                    data = {"data": rows, "usage": {"total_tokens": 7}}
+                    if model is not None:
+                        data["model"] = model
+                    self.live_body = json.dumps(data).encode()
+                    before = self.counts.get("/live-test", 0)
+                    options = {"model": "space", "dimensions": 2, "max_retries": 2}
+                    if case != "legacy":
+                        options["indexed_embeddings"] = True
+                    code = f'''from src.providers import openai_provider
+from src.ai_sdk import create_client, embeddings, atomic_memory_backend
+p := openai_provider()
+p["base_url"] = "http://127.0.0.1:{self.server.server_port}"
+p["embeddings_path"] = "/live-test"
+p["allow_insecure_localhost"] = true
+backend := atomic_memory_backend()
+opts := {json.dumps(options)}
+opts["state_backend"] := backend
+opts["governance_mode"] := "strict"
+opts["rolling_token_budget_tokens"] := 5000
+r := embeddings(create_client(p,"fixture-only"),["a","b","a"],opts)
+assert_equal(backend["get"]("ai_sdk:openai:governance_tokens_used",0),7)
+assert_true(backend["reset"]())
+'''
+                    if case in ("legacy", "ordered"):
+                        order = [2, 1, 0] if case == "legacy" else [0, 1, 2]
+                        code += 'assert_true(r["ok"])\nassert_equal(r["raw"]["data"][0]["index"],2)\n'
+                        for i, index in enumerate(order):
+                            code += f'assert_equal(r["embeddings"][{i}]["index"],{index})\n'
+                            code += f'assert_equal(r["embeddings"][{i}]["vector"][0],{index})\n'
+                    else:
+                        code += 'assert_equal(r["ok"],false)\nassert_equal(r["error"]["code"],"invalid_response")\nassert_equal(r["usage"]["total_tokens"],7)\n'
+                    self.run_kujo(code, interpreter)
+                    self.assertEqual(self.counts["/live-test"], before + 1)
+
 
     def sdk(self, path, options, embedding=False, prefix="", interpreter=True, suffix=""):
         base = f"http://127.0.0.1:{self.server.server_port}"

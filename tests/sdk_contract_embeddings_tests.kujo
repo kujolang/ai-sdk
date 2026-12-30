@@ -387,3 +387,37 @@ test "embeddings overall_timeout_ms stops retry loop before next attempt" {
 	assert_equal(result["status_code"], 408)
 	assert_true(metrics["calls"] <= 1)
 }
+
+test "indexed embeddings preflight rejects malformed options and single-vector offline fixture" {
+    client := create_client(openai_provider(), "fixture-key")
+    blocked := func(url, options) { throw "unexpected transport" }
+    for opts in [{"indexed_embeddings":1},{"indexed_embeddings":true,"dimensions":0}] {
+        invalid := embeddings(client, ["a","b"], {...opts,"transport":blocked})
+        assert_equal(invalid["error"]["code"],"config_error")
+    }
+    opts := {"indexed_embeddings":true,"transport":blocked}
+    for inputs in [[],["a"," "],["a",2]] {
+        invalid := embeddings(client, inputs, opts)
+        assert_equal(invalid["error"]["code"],"config_error")
+    }
+    fixture := embeddings(client, ["a","b"], {...opts,"offline_fixture":true})
+    assert_equal(fixture["error"]["code"],"unsupported_feature")
+}
+
+test "indexed embeddings never change providers after a retryable failure" {
+    primary := openai_provider()
+    primary["transport"] := func(url, options) {
+        return Ok({"_status":429,"_body":to_json({"error":{"message":"rate limited"}})})
+    }
+    alternate := openai_provider()
+    alternate["name"] := "other"
+    alternate["transport"] := func(url, options) {
+        return Ok({"_status":200,"_body":to_json({"model":"space","data":[{"index":0,"embedding":[1]}]})})
+    }
+    result := embeddings(create_client(primary,"fixture-key"), ["a"], {
+        "model":"space", "indexed_embeddings":true, "max_retries":0, "retry_budget":0,
+        "fallback_providers":[{"provider":alternate,"api_key":"fixture-other"}]
+    })
+    assert_equal(result["ok"],false)
+    assert_equal(result["status_code"],429)
+}

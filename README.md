@@ -775,3 +775,24 @@ response fails validation with reported usage, the error carries the
 normalized token counts in `usage`. This lets an enclosing agent account for
 the failed attempt even without SDK rolling budgets. The error omits raw
 provider usage metadata. Do not add the same attempt twice to a shared ledger.
+
+### Input-order embeddings
+
+For OpenAI-compatible drivers whose endpoint supports indexed lists and
+returns the exact requested model identifier, opt in per call.
+
+```kujo
+result := embeddings(client, ["alpha", "beta", "alpha"], {
+    "model": "text-embedding-3-small", "indexed_embeddings": true
+})
+```
+
+Supply one to 1000 nonempty texts. Existing input and response limits also
+apply. A successful response has one numeric vector per input in input order.
+Every row must carry a unique in-range integer index. Vector widths must agree
+and match any requested dimensions. Missing or different model names,
+including aliases, fail validation. The raw response retains provider order.
+This option disables fallback to other providers and rejects the single-vector
+offline fixture. Use injected transports for deterministic offline indexed tests.
+Default ordering and the public result fields are unchanged. Remove the option
+to restore the legacy wire-order behavior.
