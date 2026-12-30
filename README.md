@@ -796,3 +796,31 @@ This option disables fallback to other providers and rejects the single-vector
 offline fixture. Use injected transports for deterministic offline indexed tests.
 Default ordering and the public result fields are unchanged. Remove the option
 to restore the legacy wire-order behavior.
+
+### Local vLLM pressure snapshots
+
+`vllm_model_pressure(sample, model, engine, observed_ms, now_ms, ttl_ms)`
+in `src.provider_operations` projects one authorized, complete Prometheus
+text sample. It performs no discovery, I/O, authentication or polling.
+The caller scopes the sample to its own endpoint and permission context.
+Use the same monotonic clock for both timestamps, starting before the
+request. Discard expired samples. The maximum TTL is 30 seconds.
+
+```kujo
+from src.provider_operations import vllm_model_pressure
+let facts := vllm_model_pressure(sample, "org/model", "0", observed_ms, now_ms, 5000)
+```
+
+The [vLLM metrics](https://docs.vllm.ai/en/stable/design/metrics/) used are
+`vllm:num_requests_waiting`, `vllm:num_requests_running` and
+`vllm:kv_cache_usage_perc`. Results have `waiting_requests`,
+`running_requests` and `kv_cache_fraction` (0 through 1), plus source,
+age and availability. Missing or ambiguous readings return null metrics
+and a reason. A quiet queue cannot prove free device memory or reserve a slot.
+
+Supported input is a newline-terminated sample up to 256 KiB and 4096 lines,
+with vLLM lines at most 2048 bytes. Use a simple model identifier and a
+decimal engine string, or null for model-only gauges. Only exact label
+sets with compact separators and ordinary decimal numbers are accepted.
+Other labels and model names are never aggregated. Scientific notation,
+timestamps and escaped model identifiers are outside this subset.

@@ -1,0 +1,46 @@
+test_setup {
+    from src.provider_operations import vllm_model_pressure
+    func gauges(labels, wait_count, running, fraction) {
+        return "vllm:num_requests_waiting" + labels + " " + wait_count + "\r\n" +
+            "vllm:num_requests_running" + labels + " " + running + "\n" +
+            "vllm:kv_cache_usage_perc" + labels + " " + fraction + "\n"
+    }
+}
+test "pressure is scoped and only complete fresh readings are available" {
+    tag := "{model_name=\"org/model-1\"}"
+    sample := gauges(tag,"0.0","8.0","0.125")
+    facts := vllm_model_pressure(sample,"org/model-1",null,200,205,10)
+    assert_true(facts["available"])
+    assert_equal(facts["waiting_requests"],0)
+    assert_equal(facts["running_requests"],8)
+    assert_equal(facts["kv_cache_fraction"],0.125)
+    assert_equal(facts["age_ms"],5)
+    assert_equal(vllm_model_pressure(sample,"org/model-1",null,200,210,10)["reason"],"stale")
+    assert_equal(vllm_model_pressure(sample,"org/model-1",null,200,199,10)["reason"],"invalid_clock")
+    assert_equal(vllm_model_pressure(sample,"org/model-1",null,200,200,30001)["reason"],"invalid_clock")
+    assert_equal(vllm_model_pressure(sample,"org/model",null,200,205,10)["reason"],"missing_gauge")
+    assert_equal(vllm_model_pressure(sample,"org/model-1","0",200,205,10)["reason"],"missing_gauge")
+    assert_equal(vllm_model_pressure(sample,"",null,200,205,10)["reason"],"invalid_scope")
+}
+test "engine labels can occur in either order and never cross scopes" {
+    other := gauges("{model_name=\"private-other\",engine=\"1\"}","2","3","1.0")
+    a := gauges("{model_name=\"m\",engine=\"0\"}","1","2","0")
+    b := gauges("{engine=\"1\",model_name=\"m\"}","3","4","0.25")
+    facts := vllm_model_pressure(other+a+b,"m","1",1,2,5)
+    assert_equal(facts["waiting_requests"],3)
+    assert_equal(facts["running_requests"],4)
+    assert_equal(contains(to_json(facts),"private-other"),0)
+    assert_equal(vllm_model_pressure(a+b+a,"m","0",1,2,5)["reason"],"duplicate")
+}
+test "pressure rejects invalid values, incomplete or unbounded samples without zero defaults" {
+    tag := "{model_name=\"m\"}"
+    for sample in [null,"","bad\n",gauges(tag,"1.1","2","0"),gauges(tag,"1","-2","1"),
+        gauges(tag,"0","2","1.1"),gauges(tag,"NaN","2","0.5"),gauges(tag,"1","2","Inf"),
+        gauges(tag,"1","2","0.5")+"partial",repeat("x",262145),repeat("\n",4097)] {
+        result := vllm_model_pressure(sample,"m",null,1,1,10)
+        assert_equal(result["available"],false)
+        assert_equal(result["running_requests"],null)
+        assert_equal(result["kv_cache_fraction"],null)
+        assert_true(len(result["reason"])>0)
+    }
+}

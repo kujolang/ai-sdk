@@ -153,3 +153,70 @@ export func lm_studio_models(client, action, identifier, options) {
     }
     return operation_error(client, "config_error", "Model management action must be list, load, or unload.", 0)
 }
+
+# A caller-owned, already authorized /metrics sample. This subset accepts
+# vLLM gauges only, never histograms, timestamps or unscoped engine sums.
+func pressure_value(field, text) {
+    if len(text) > 32 { return null }
+    if field == "kv_cache_fraction" {
+        if !regex_match(text, "^(0([.][0-9]+)?|1([.]0+)?)$") { return null }
+        return to_float(text)
+    }
+    if !regex_match(text, "^[0-9]{1,9}([.]0+)?$") { return null }
+    return to_int(split(text,".")[0])
+}
+
+export func vllm_model_pressure(sample, model, engine, observed_ms, now_ms, ttl_ms) {
+    unknown := {"source":"vllm/metrics","available":false,"age_ms":null,
+        "waiting_requests":null,"running_requests":null,"kv_cache_fraction":null}
+    if type(model) != "string" || byte_length(model) > 512 || !regex_match(model,"^[A-Za-z0-9._:/+-]+$") {
+        return {...unknown,"reason":"invalid_scope"}
+    }
+    if engine != null && (type(engine) != "string" || !regex_match(engine,"^[0-9]{1,9}$")) {
+        return {...unknown,"reason":"invalid_scope"}
+    }
+    if type(observed_ms) != "int" || type(now_ms) != "int" || type(ttl_ms) != "int" ||
+        observed_ms < 0 || now_ms < observed_ms || ttl_ms < 1 || ttl_ms > 30000 {
+        return {...unknown,"reason":"invalid_clock"}
+    }
+    age := now_ms - observed_ms
+    if age >= ttl_ms { return {...unknown,"age_ms":age,"reason":"stale"} }
+    if type(sample) != "string" || sample == "" { return {...unknown,"reason":"no_sample"} }
+    if byte_length(sample) > 262144 { return {...unknown,"reason":"sample_limit"} }
+    if !to_bool(ends_with(sample,"\n")) { return {...unknown,"reason":"truncated"} }
+    lines := split(sample,"\n")
+    if len(lines) > 4097 { return {...unknown,"reason":"sample_limit"} }
+
+    # Match the complete label set before reading a value. Do not merge
+    # across engines, approximate a name or return other labels to callers.
+    tag := "model_name=" + to_json(model)
+    first := "{" + tag + "}"
+    second := first
+    if engine != null {
+        shard := "engine=" + to_json(engine)
+        first = "{" + tag + "," + shard + "}"
+        second = "{" + shard + "," + tag + "}"
+    }
+    fields := {"vllm:num_requests_waiting":"waiting_requests",
+        "vllm:num_requests_running":"running_requests","vllm:kv_cache_usage_perc":"kv_cache_fraction"}
+    facts := {}
+    for raw in lines {
+        if !to_bool(starts_with(raw,"vllm:")) { continue }
+        if byte_length(raw) > 2048 { return {...unknown,"reason":"sample_limit"} }
+        parts := split(raw,"{")
+        if len(parts) != 2 || !to_bool(has_key(fields,parts[0])) { continue }
+        tail := split(parts[1],"}")
+        if len(tail) != 2 { continue }
+        labels := "{" + tail[0] + "}"
+        if labels != first && labels != second { continue }
+        field := fields[parts[0]]
+        if has_key(facts,field) { return {...unknown,"reason":"duplicate"} }
+        text := tail[1]
+        if !to_bool(starts_with(text," ")) && !to_bool(starts_with(text,"\t")) { return {...unknown,"reason":"invalid_gauge"} }
+        value := pressure_value(field,trim(text))
+        if value == null { return {...unknown,"reason":"invalid_gauge"} }
+        facts[field] := value
+    }
+    if len(keys(facts)) != 3 { return {...unknown,"reason":"missing_gauge"} }
+    return {...facts,"source":"vllm/metrics","available":true,"model":model,"engine":engine,"age_ms":age}
+}
