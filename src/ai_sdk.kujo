@@ -4140,6 +4140,18 @@ func chat_completion_stream_impl(client, messages, options, on_event) {
 		emitted_events = stream_options["_live_delta"](null)
 	}
 
+	# guarded_chat has already settled the request. Preserve its normalized
+	# counts for the caller without repeating SDK governance or raw metadata.
+	terminal_failure := func(failure, base) {
+		if live_requested {
+			usage := dict_get_or(base, "usage", null)
+			if type(usage) == "dict" && dict_get_or(usage, "total_tokens", 0) > 0 {
+				failure["usage"] := {...usage, "provider_usage":null}
+			}
+		}
+		return failure
+	}
+
 	if result["ok"] {
 		delta_chunks := []
 		raw := dict_get_or(result, "raw", null)
@@ -4209,7 +4221,7 @@ func chat_completion_stream_impl(client, messages, options, on_event) {
 				false
 			)
 			callback_failure["emitted_events"] := emitted_events
-			return callback_failure
+			return terminal_failure(callback_failure, result)
 		}
 	} else {
 		event := {
@@ -4233,7 +4245,7 @@ func chat_completion_stream_impl(client, messages, options, on_event) {
 				false
 			)
 			callback_failure["emitted_events"] := emitted_events
-			return callback_failure
+			return terminal_failure(callback_failure, result)
 		}
 	}
 

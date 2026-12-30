@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve already accounted usage when a live SSE terminal callback fails.
+
 - Retain reported token totals on interrupted live SSE calls without reissuing requests.
 
 - Account for reported usage when an indexed embedding batch from a registered provider fails validation.

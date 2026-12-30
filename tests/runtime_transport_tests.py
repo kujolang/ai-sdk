@@ -238,6 +238,8 @@ assert_equal(contains(to_json(result),"fixture-key"),0)
                 ("cancel", usage + delta + finish, 7),
                 ("cancel-no-usage", delta + finish, 0),
                 ("success", delta + usage + finish, 7),
+                ("throw-done", delta + usage + finish, 7),
+                ("throw-error", delta + usage, 7),
             ]:
                 with self.subTest(interpreter=interpreter, name=name):
                     self.live_body = body
@@ -252,11 +254,16 @@ backend := atomic_memory_backend()
 options := {{"live_sse":true,"governance_mode":"strict","state_backend":backend,
  "rolling_token_budget_tokens":50000,"max_retries":3}}
 result := chat_completion_stream(create_client(p, "fixture-key"), [], options, func(event) {{
+ if event["type"] == "{name.removeprefix('throw-') if name.startswith('throw-') else 'never'}" {{ parse_json("{{") }}
  if event["type"] == "delta" {{ return {str(not name.startswith("cancel")).lower()} }}
  return true
 }})
 assert_equal(result["ok"],{str(name == "success").lower()})
 if {tokens} > 0 {{ assert_equal(result["usage"]["total_tokens"],{tokens}) }}
+if {str(name.startswith("throw-")).lower()} {{
+ assert_equal(result["error"]["code"],"stream_callback_error")
+ assert_equal(result["usage"]["provider_usage"],null)
+}}
 assert_equal(backend["get"]("ai_sdk:openai:governance_tokens_used",0),{tokens})
 assert_true(backend["reset"]())
 '''

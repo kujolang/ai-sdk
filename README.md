@@ -775,6 +775,8 @@ response fails validation with reported usage, the error carries the
 normalized token counts in `usage`. This lets an enclosing agent account for
 the failed attempt even without SDK rolling budgets. The error omits raw
 provider usage metadata. Do not add the same attempt twice to a shared ledger.
+If a live `done` or `error` callback throws, `stream_callback_error` retains
+the settled positive token counts. The SDK does not recharge the attempt.
 
 ### Input-order embeddings
 
