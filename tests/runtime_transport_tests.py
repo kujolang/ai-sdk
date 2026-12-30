@@ -71,6 +71,7 @@ class TransportTests(unittest.TestCase):
                     except (BrokenPipeError, ConnectionResetError): pass
                     return
                 body = EMBED if path == "/embeddings" else CHAT
+                if path == "/live-test": body = owner.live_body
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -153,6 +154,45 @@ assert_equal(result["emitted_events"][2]["type"],"done")
                 self.run_kujo(code, interpreter)
                 self.assertEqual(self.marker.read_text(), "firsté")
         self.assertEqual(self.counts["/stream"], 2)
+
+    def test_live_failures_do_not_replay(self):
+        if not self.has_collector():
+            self.skipTest("live SSE requires runtime collector")
+        first = b'data: {"choices":[{"delta":{"content":"visible"}}]}\r\n\r\n'
+        end = b'data: {"choices":[{"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+        split_key = first.replace(b'visible', b'fixture-') + first.replace(b'visible', b'key')
+        for interpreter in (True, False):
+            for name, body, action, visible in [
+                ("cancel", first + end, "return false", "visible"),
+                ("throw", first + end, 'throw "fixture failure"', "visible"),
+                ("missing-finish", first, "return true", "visible"),
+                ("broken", first + b'data: {\n\n' + end, "return true", "visible"),
+                ("credential", split_key + end, "return true", ""),
+                ("frame", b'data: ' + b'x' * 65536 + b'\n\n' + end, "return true", ""),
+            ]:
+                with self.subTest(interpreter=interpreter, name=name):
+                    self.marker.write_text("")
+                    self.live_body = body
+                    before = self.counts.get("/live-test", 0)
+                    code = f'''from src.providers import openai_provider
+from src.ai_sdk import create_client, chat_completion_stream
+p := openai_provider()
+p["base_url"] = "http://127.0.0.1:{self.server.server_port}"
+p["allow_insecure_localhost"] = true
+p["chat_path"] = "/live-test"
+client := create_client(p, "fixture-key")
+result := chat_completion_stream(client, [], {{"live_sse":true,"max_retries":3}}, func(event) {{
+ if event["type"] == "delta" {{
+  append_file({json.dumps(str(self.marker))},event["delta"])
+  {action}
+ }}
+}})
+assert_equal(result["ok"],false)
+assert_equal(contains(to_json(result),"fixture-key"),0)
+'''
+                    self.run_kujo(code, interpreter)
+                    self.assertEqual(self.marker.read_text(), visible)
+                    self.assertEqual(self.counts["/live-test"], before + 1)
 
     def test_redirect_policy_and_allowlist_prevent_following(self):
         for interpreter in (True, False):
