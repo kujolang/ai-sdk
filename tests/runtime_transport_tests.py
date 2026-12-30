@@ -176,6 +176,43 @@ assert_equal(contains(to_json(result),"fixture-key"),0)
             self.run_kujo(code, interpreter, ("--deny-private-net",))
             self.assertEqual(self.counts.get("/denied-live", 0), 0)
 
+    def test_live_usage_accounting(self):
+        if not self.has_collector():
+            self.skipTest("live SSE requires runtime collector")
+        delta = b'data: {"choices":[{"delta":{"content":"visible"}}]}\n\n'
+        usage = b'data: {"choices":[],"usage":{"total_tokens":3}}\n\ndata: {"choices":[],"usage":{"total_tokens":7}}\n\n'
+        finish = b'data: {"choices":[{"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+        for interpreter in (True, False):
+            for name, body, tokens in [
+                ("truncated", delta + usage, 7),
+                ("malformed", delta + usage + b"data: {\n\n", 7),
+                ("cancel", usage + delta + finish, 7),
+                ("cancel-no-usage", delta + finish, 0),
+                ("success", delta + usage + finish, 7),
+            ]:
+                with self.subTest(interpreter=interpreter, name=name):
+                    self.live_body = body
+                    before = self.counts.get("/live-test", 0)
+                    code = f'''from src.providers import openai_provider
+from src.ai_sdk import create_client, chat_completion_stream, atomic_memory_backend
+p := openai_provider()
+p["base_url"] = "http://127.0.0.1:{self.server.server_port}"
+p["allow_insecure_localhost"] = true
+p["chat_path"] = "/live-test"
+backend := atomic_memory_backend()
+options := {{"live_sse":true,"governance_mode":"strict","state_backend":backend,
+ "rolling_token_budget_tokens":50000,"max_retries":3}}
+result := chat_completion_stream(create_client(p, "fixture-key"), [], options, func(event) {{
+ if event["type"] == "delta" {{ return {str(not name.startswith("cancel")).lower()} }}
+ return true
+}})
+assert_equal(result["ok"],{str(name == "success").lower()})
+assert_equal(backend["get"]("ai_sdk:openai:governance_tokens_used",0),{tokens})
+assert_true(backend["reset"]())
+'''
+                    self.run_kujo(code, interpreter)
+                    self.assertEqual(self.counts["/live-test"], before + 1)
+
     def test_live_failures_do_not_replay(self):
         if not self.has_collector():
             self.skipTest("live SSE requires runtime collector")

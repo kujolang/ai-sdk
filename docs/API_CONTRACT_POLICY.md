@@ -113,3 +113,9 @@ the SDK accounts for positive reported usage once before returning the
 terminal error. A budget overrun takes precedence over invalid_response.
 The rejected vectors are never returned. The SDK does not infer a charge
 from missing usage on this failure path.
+
+For native live SSE, an interrupted or cancelled request can already have
+reported usage. Under rolling governance the SDK accounts for complete,
+validated usage frames received before the interruption. Totals are
+cumulative, so successive reports of 3 and 7 tokens charge 7, not 10.
+The error remains terminal. Missing usage is not proof of a free request.

@@ -1417,6 +1417,14 @@ func apply_governance_post_response(client, result, messages, payload, resolved_
 	return apply_usage_governance(client, result, estimated_tokens, resolved_options)
 }
 
+# Only terminal paths that did not visit success accounting call this helper.
+func account_reported_failure(client, result, usage, resolved_options) {
+    if dict_get_or(usage, "total_tokens", 0) <= 0 { return result }
+    accounted := apply_usage_governance(client, {"usage":usage}, 0, resolved_options)
+    if has_key(accounted, "error") { return accounted }
+    return result
+}
+
 func apply_usage_governance(client, result, estimated_tokens, resolved_options) {
 	rolling_token_budget := dict_get_or(resolved_options, "rolling_token_budget_tokens", 0)
 	rolling_cost_budget_cents := dict_get_or(resolved_options, "rolling_cost_budget_cents", 0.0)
@@ -2168,10 +2176,7 @@ func execute_embeddings_request_once(client, payload, resolved_options, attempt,
                     # Validation can reject the vectors after the provider has billed the call.
                     # This terminal path never reaches the normal success accounting hook.
                     usage := normalize_usage_fields(dict_get_or(data, "usage", null), {})
-                    if usage["total_tokens"] > 0 {
-                        accounted := apply_usage_governance(client, {"usage": usage}, 0, resolved_options)
-                        if has_key(accounted, "error") { result = accounted }
-                    }
+                    result = account_reported_failure(client, result, usage, resolved_options)
                     return finalize_request_result(result, resolved_options, attempt, started_at, trace_id, request_id)
                 }
             }
@@ -3186,6 +3191,18 @@ func live_sse_reader(client, raw, emit) {
     quoted := to_json(key)
     escaped := substring(quoted, 1, len(quoted)-1)
     consume := func(chunk) {
+        # Private query after an interruption. Fold only validated events,
+        # using the same cumulative usage semantics as a completed stream.
+        if type(chunk) == "string" && chunk == "reported_usage" {
+            totals := {}
+            for event in events {
+                raw_usage := dict_get_or(event, "usage", null)
+                if type(raw_usage) == "dict" && provider_usage_available(raw_usage) {
+                    totals = normalize_usage_fields(raw_usage, totals)
+                }
+            }
+            return totals
+        }
         if type(chunk) == "null" {
             if trim(pending) != "" || len(data) != 0 || !registered_stream_completed(events) { return [] }
             for piece in held {
@@ -3368,6 +3385,9 @@ func execute_request_once(client, messages, options, resolved_options, payload, 
 
 			size_guardrail_error := response_size_guardrail_error(client, status_code, body_text, resolved_options)
 			if type(size_guardrail_error) == "dict" {
+				if type(live) == "function" {
+					size_guardrail_error = account_reported_failure(client, size_guardrail_error, live("reported_usage"), resolved_options)
+				}
 				return finalize_request_result(size_guardrail_error, resolved_options, attempt, started_at, trace_id, request_id)
 			}
 
@@ -3403,6 +3423,7 @@ func execute_request_once(client, messages, options, resolved_options, payload, 
                     stream_events = live(null)
                     if len(stream_events) == 0 {
                         result := standard_error_response_impl(client,"stream_interrupted","Incomplete live event stream.",status_code,null,false)
+                        result = account_reported_failure(client, result, live("reported_usage"), resolved_options)
                         return finalize_request_result(result,resolved_options,attempt,started_at,trace_id,request_id)
                     }
                 } else {
@@ -3481,6 +3502,7 @@ func execute_request_once(client, messages, options, resolved_options, payload, 
 		case Err(error): {
 			result := transport_error_result(client, error, resolved_options, request_context)
 			if type(live) == "function" && dict_get_or(request_context, "native_transport", false) {
+				result = account_reported_failure(client, result, live("reported_usage"), resolved_options)
 				if contains(to_string(error), "blocked by outbound destination policy 'deny_private'") {
 					result = standard_error_response_impl(client, "endpoint_policy_violation", "Runtime destination policy deny_private blocked the live request.", 403, null, false)
 				}
