@@ -1,4 +1,5 @@
 test_setup {
+ from src.provider_registry import configure_provider
  from src.providers import openai_provider
  from src.ai_sdk import create_client, chat_completion, embeddings, chat_completion_stream, atomic_memory_backend, client_state
 }
@@ -170,4 +171,47 @@ test "transport failures release the lock and streamed calls use strict accounti
 test "atomic backend cannot accidentally bypass locking in legacy mode" {
  result := chat_completion(create_client(openai_provider(), "key"), [], {"state_backend": atomic_memory_backend(), "offline_fixture": true})
  assert_equal(result["error"]["code"], "state_backend_error")
+}
+
+test "invalid indexed batches consume reported usage once before the next strict admission" {
+ for id in ["voyage", "jina"] {
+  backend := atomic_memory_backend()
+  provider := configure_provider(id, "embed-model", {})["provider"]
+  options := {
+   "governance_mode":"strict", "state_backend":backend, "max_retries":2,
+   "rolling_token_budget_tokens":7, "rolling_cost_budget_cents":7.0,
+   "estimated_cost_per_1k_tokens_cents":1000.0,
+   "transport":func(url, request) {
+    rows := [{"index":0,"embedding":[1,2]}, {"index":0,"embedding":[3,4]}]
+    return Ok({"_status":200, "_body":to_json({"data":rows,"usage":{"total_tokens":7}})})
+   }
+  }
+  first := embeddings(create_client(provider,"key"), ["a","b"], options)
+  assert_equal(first["error"]["code"], "invalid_response")
+  assert_equal(first["observability"]["complete_count"], 1)
+  assert_equal(first["observability"]["retry_count"], 0)
+  prefix := "ai_sdk:" + id + ":governance_"
+  assert_equal(backend["get"](prefix+"tokens_used",0),7)
+  assert_equal(backend["get"](prefix+"cost_cents_used",0),7.0)
+  blocked := embeddings(create_client(provider,"key"), ["a","b"], options)
+  assert_equal(blocked["error"]["code"],"governance_budget_exceeded")
+  assert_equal(backend["get"](prefix+"tokens_used",0),7)
+  assert_true(backend["reset"]())
+ }
+}
+
+test "rejected embedding usage preserves budget rejection without replaying the call" {
+ backend := atomic_memory_backend()
+ provider := configure_provider("jina", "embed-model", {})["provider"]
+ result := embeddings(create_client(provider,"key"), ["a","b"], {
+  "governance_mode":"strict", "state_backend":backend, "max_retries":2,
+  "rolling_token_budget_tokens":7,
+  "transport":func(url, request) {
+   return Ok({"_status":200, "_body":to_json({"data":[],"usage":{"prompt_tokens":9}})})
+  }
+ })
+ assert_equal(result["error"]["code"],"governance_budget_exceeded")
+ assert_equal(result["observability"]["retry_count"],0)
+ assert_equal(backend["get"]("ai_sdk:jina:governance_tokens_used",0),9)
+ assert_true(backend["reset"]())
 }

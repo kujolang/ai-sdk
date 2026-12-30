@@ -2165,6 +2165,13 @@ func execute_embeddings_request_once(client, payload, resolved_options, attempt,
                 dimension := dict_get_or(payload, "dimensions", dict_get_or(payload, "output_dimension", null))
                 if !valid_embedding_batch(data, expected_count, dimension) {
                     result := standard_error_response_impl(client, "invalid_response", "Provider returned an invalid embedding batch.", status_code, null, false)
+                    # Validation can reject the vectors after the provider has billed the call.
+                    # This terminal path never reaches the normal success accounting hook.
+                    usage := normalize_usage_fields(dict_get_or(data, "usage", null), {})
+                    if usage["total_tokens"] > 0 {
+                        accounted := apply_usage_governance(client, {"usage": usage}, 0, resolved_options)
+                        if has_key(accounted, "error") { result = accounted }
+                    }
                     return finalize_request_result(result, resolved_options, attempt, started_at, trace_id, request_id)
                 }
             }

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Account for reported usage when an indexed embedding batch from a registered provider fails validation.
+
 ## 1.3.0 - 2026-12-23
 
 - Verify compatibility with the official Kujo 1.11.0 release.
