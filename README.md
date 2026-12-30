@@ -746,3 +746,18 @@ result := chat_completion(client, messages, options)
 Return `false` or throw to stop consumption. Cancellation/read failures are terminal and never automatically retried after partial delivery. Structured-output validation failures are also terminal with this hook, avoiding replay of already observed text. The hook requires the native transport; custom two-argument adapters are rejected when it is selected. On unpatched published Kujo 1.5/1.6, opting in returns `unsupported_feature` before network I/O; ordinary calls and the redirect/download fixes work on those published binaries. For streaming chat, a trusted package can declare one fixed non-secret `static_stream_query` pair. The same-origin driver URL must use the exact declaration. Credentials belong in protected headers.
 
 The runtime source backports are available on [Kujo 1.5](https://github.com/kujolang/kujo/tree/codex/http-stream-consumer-1.5) and [Kujo 1.6](https://github.com/kujolang/kujo/tree/codex/http-stream-consumer-1.6). See the [transport verification record](docs/audits/repository-hardening.md) for source revisions, build settings, and published-binary compatibility results.
+
+### Provisional live SSE
+
+Pass `{"live_sse": true}` to `chat_completion_stream` with a callback, an
+OpenAI-compatible driver and a native runtime with the HTTP stream collector.
+The default remains buffered. A live delta has `provisional: true`. Display
+only, never authorize or execute tools from a delta. Require the successful
+final result and normal policy checks. Returning false from a delta callback
+cancels the request. Live calls disable SDK retries and fallback. Reconcile
+uncertain billing or effects before making another call.
+
+The SDK retains the existing collected response and body limits. It requires
+a finish reason, limits SSE frames to 64 KiB and accepts up to 4096 JSON
+events. Do not log raw transport chunks. Older SDKs can ignore the option,
+so pin a version with this capability when early delivery is required.

@@ -126,6 +126,34 @@ print("RESULT:" + to_json(result))
             self.assertTrue(available, "stream consumer required on this runtime")
         return available
 
+    def test_live_semantic_delivery(self):
+        if not self.has_collector():
+            self.skipTest("live SSE requires runtime collector")
+        for interpreter in (True, False):
+            with self.subTest(interpreter=interpreter):
+                self.marker.unlink(missing_ok=True)
+                code = f'''from src.providers import openai_provider
+from src.ai_sdk import create_client, chat_completion_stream
+p := openai_provider()
+p["base_url"] = "http://127.0.0.1:{self.server.server_port}"
+p["allow_insecure_localhost"] = true
+p["chat_path"] = "/stream"
+client := create_client(p, "fixture-key")
+result := chat_completion_stream(client, [], {{"live_sse":true}}, func(event) {{
+ if event["type"] == "delta" {{
+  assert_equal(event["provisional"],true)
+  append_file({json.dumps(str(self.marker))},event["delta"])
+ }}
+}})
+assert_equal(result["ok"],true)
+assert_equal(result["output_text"],"firsté")
+assert_equal(len(result["emitted_events"]),3)
+assert_equal(result["emitted_events"][2]["type"],"done")
+'''
+                self.run_kujo(code, interpreter)
+                self.assertEqual(self.marker.read_text(), "firsté")
+        self.assertEqual(self.counts["/stream"], 2)
+
     def test_redirect_policy_and_allowlist_prevent_following(self):
         for interpreter in (True, False):
             with self.subTest(interpreter=interpreter):

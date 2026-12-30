@@ -3153,6 +3153,80 @@ func build_chat_request_context(client, payload, options, resolved_options) {
 	return build_driver_request_context(client, payload, options, resolved_options, "chat", dict_get_or(payload, "messages", []), null)
 }
 
+# Hold a possible credential prefix across semantic boundaries. Raw transport
+# callbacks retain their separate, explicitly requested wire contract.
+func pending_credential_prefix(text, credential) {
+    size := len(credential) - 1
+    if size > len(text) { size = len(text) }
+    while size > 0 {
+        if ends_with(text, substring(credential, 0, size)) { return true }
+        size = size - 1
+    }
+    return false
+}
+
+func live_sse_reader(client, raw, emit) {
+    pending := ""
+    data := []
+    frame_bytes := 0
+    events := []
+    terminal := false
+    held := []
+    joined := ""
+    key := dict_get_or(client, "api_key", "")
+    if type(key) != "string" { key = "" }
+    quoted := to_json(key)
+    escaped := substring(quoted, 1, len(quoted)-1)
+    consume := func(chunk) {
+        if type(chunk) == "null" {
+            if trim(pending) != "" || len(data) != 0 || !registered_stream_completed(events) { return [] }
+            for piece in held {
+                if !emit(piece) { return [] }
+            }
+            return events
+        }
+
+        if type(raw) == "function" && raw(chunk) == false { return false }
+        lines := split(pending + chunk["text"], "\n")
+        pending = lines[len(lines)-1]
+        if byte_length(pending) > 65536 { return false }
+        i := 0
+        while i + 1 < len(lines) {
+            line := trim(lines[i])
+            i = i + 1
+            frame_bytes = frame_bytes + byte_length(lines[i-1]) + 1
+            if frame_bytes > 65536 { return false }
+            if starts_with(line,"data:") {
+                if terminal { return false }
+                data = push(data, trim(substring(line,5,len(line))))
+            }
+            if line != "" { continue }
+            frame_bytes = 0
+            if len(data) == 0 { continue }
+            payload := join(data,"\n")
+            data = []
+            if payload == "[DONE]" { terminal = true continue }
+            if len(events) >= 4096 { return false }
+            parsed := append_sse_event([], payload, true)
+            if has_key(parsed[0], "error") { return false }
+            events = push(events, parsed[0])
+            for delta in collect_stream_delta_chunks(parsed) {
+                held = push(held,delta)
+                joined = joined + delta
+                if byte_length(joined) > 65536 || secret_literal(joined,key) != joined { return false }
+                if pending_credential_prefix(joined,key) || pending_credential_prefix(joined,escaped) { continue }
+                for piece in held {
+                    if !emit(piece) { return false }
+                }
+                held = []
+                joined = ""
+            }
+        }
+        return true
+    }
+    return consume
+}
+
 func execute_request_once(client, messages, options, resolved_options, payload, budget_error, attempt, deadline_ms, trace_id, request_context) {
 	stream_requested := dict_get_or(payload, "stream", false)
 	started_at := current_timestamp()
@@ -3237,6 +3311,11 @@ func execute_request_once(client, messages, options, resolved_options, payload, 
 	request_options["_body"] := request_context["body"]
 	request_options = transport_options(request_options,resolved_options,dict_get_or(client,"api_key",""))
 
+ live := null
+ if type(dict_get_or(options, "_live_delta", null)) == "function" {
+    live = live_sse_reader(client, dict_get_or(options,"on_transport_chunk",null), options["_live_delta"])
+    request_options["_on_transport_chunk"] = live
+ }
  http_result := null
  transport_threw := false
  try {
@@ -3292,12 +3371,20 @@ func execute_request_once(client, messages, options, resolved_options, payload, 
 					return finalize_request_result(result, resolved_options, attempt, started_at, trace_id, request_id)
 				}
                 registered := dict_get_or(client["provider"], "registered_provider", false)
-				if type(stream_chunks) == "array" {
-					stream_events = parse_sse_chunks_checked(stream_chunks, registered)
-				}
-				if len(stream_events) == 0 {
-					stream_events = parse_sse_lines_checked(body_text, registered)
-				}
+                if type(live) == "function" {
+                    stream_events = live(null)
+                    if len(stream_events) == 0 {
+                        result := standard_error_response_impl(client,"stream_interrupted","Incomplete live event stream.",status_code,null,false)
+                        return finalize_request_result(result,resolved_options,attempt,started_at,trace_id,request_id)
+                    }
+                } else {
+                    if type(stream_chunks) == "array" {
+                        stream_events = parse_sse_chunks_checked(stream_chunks, registered)
+                    }
+                    if len(stream_events) == 0 {
+                        stream_events = parse_sse_lines_checked(body_text, registered)
+                    }
+                }
                 if registered && !registered_stream_completed(stream_events) {
                     result := standard_error_response_impl(client, "stream_interrupted", "Provider stream ended without a successful terminal choice.", status_code, null, false)
                     return finalize_request_result(result, resolved_options, attempt, started_at, trace_id, request_id)
@@ -3943,8 +4030,24 @@ func chat_completion_stream_impl(client, messages, options, on_event) {
 	}
 	stream_options["stream"] := true
 
-	result := guarded_chat(client, messages, stream_options)
 	emitted_events := []
+	live_requested := dict_get_or(stream_options,"live_sse",false) == true
+	if live_requested {
+		if dict_get_or(client["driver"],"id","") != "openai-compatible" || type(on_event) != "function" {
+			return standard_error_response_impl(client,"unsupported_feature","Live SSE requires an OpenAI-compatible driver and callback.",0,null,false)
+		}
+		stream_options["max_retries"] = 0
+		stream_options["fallback_providers"] = []
+		stream_options["structured_output_retryable"] = false
+		if type(dict_get_or(stream_options,"on_transport_chunk",null)) == "null" {
+			stream_options["on_transport_chunk"] = func(chunk) { return true }
+		}
+		stream_options["_live_delta"] = func(text) {
+			event := {"type":"delta","delta":text,"done":false,"provisional":true}
+			try { return on_event(event) != false } except _ { return false }
+		}
+	}
+	result := guarded_chat(client, messages, stream_options)
 
 	if result["ok"] {
 		delta_chunks := []
@@ -3961,6 +4064,12 @@ func chat_completion_stream_impl(client, messages, options, on_event) {
 		}
 
 		i := 0
+		if live_requested {
+			for piece in delta_chunks {
+				emitted_events = push(emitted_events, {"type":"delta","delta":piece,"done":false,"provisional":true})
+			}
+			i = len(delta_chunks)
+		}
 		while i < len(delta_chunks) {
 			event := {
 				"type": "delta",
